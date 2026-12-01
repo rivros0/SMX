@@ -275,87 +275,82 @@ def _format_age(last_mod_timestamp: float | None) -> str:
     return "<1m"
 
 
+def scan_test_folder(folder_name, folder_path, extension, count_lines=False):
+    """
+    Legge una sola cartella remota, senza scandire le altre postazioni.
+
+    Restituisce la stessa tupla già utilizzata dalla dashboard Live:
+    (cartella, file, righe, percorsi_relativi, modifica, età).
+    """
+    exts = parse_extensions(str(extension).strip())
+    files_found = []
+    total_lines = 0
+    last_mod = None
+
+    def on_walk_error(_error):
+        # Un file temporaneamente non disponibile non ferma le altre letture.
+        return
+
+    for current_root, _directories, files in os.walk(folder_path, onerror=on_walk_error):
+        for file_name in files:
+            matched = not exts
+            if exts:
+                matched = any(file_name.lower().endswith(ext) for ext in exts)
+            if not matched:
+                continue
+
+            full_path = os.path.join(current_root, file_name)
+            relative_path = os.path.relpath(full_path, folder_path)
+            files_found.append(relative_path)
+
+            try:
+                modified = os.path.getmtime(full_path)
+                if last_mod is None or modified > last_mod:
+                    last_mod = modified
+            except OSError:
+                continue
+
+            if count_lines:
+                try:
+                    try:
+                        with open(full_path, "r", encoding="utf-8") as source:
+                            total_lines += sum(1 for _line in source)
+                    except UnicodeDecodeError:
+                        with open(full_path, "r", encoding="latin-1", errors="replace") as source:
+                            total_lines += sum(1 for _line in source)
+                except OSError:
+                    continue
+
+    files_found.sort()
+    last_mod_str = "-"
+    if last_mod is not None:
+        last_mod_str = datetime.fromtimestamp(last_mod).strftime("%Y-%m-%d %H:%M:%S")
+
+    line_count = None
+    if count_lines:
+        line_count = total_lines
+    return (
+        folder_name, len(files_found), line_count, files_found,
+        last_mod_str, _format_age(last_mod)
+    )
+
+
 def scan_remote_directory(remote_directory, extension, count_lines=False):
     """
-    Scansiona in modo sequenziale (mai in parallelo) tutte le sottocartelle di
-    ogni test01..test30, così da non sovraccaricare il file server.
-    Per ciascun file trovato l'elenco conserva il percorso relativo interno,
-    così file con lo stesso nome in cartelle diverse restano distinguibili.
-
-      (nome_cartella,
-       num_file_con_estensione,
-       num_righe_totali,
-       elenco_file,
-       ultima_modifica_str,
-       eta_str)
-
-    - extension può contenere UNA o PIÙ estensioni (come in parse_extensions)
+    Compatibilità con tutte le chiamate precedenti: esegue la scansione
+    sequenziale completa, delegando ogni singola cartella a scan_test_folder.
     """
     results = []
-
     if not remote_directory or not os.path.isdir(remote_directory):
         return results
-
-    exts = parse_extensions(extension.strip())
 
     for folder_name, folder_path in data_handler._iter_test_folders(remote_directory):
         if not os.path.isdir(folder_path):
             continue
+        result = scan_test_folder(folder_name, folder_path, extension, count_lines)
+        results.append(result)
 
-        files_found = []
-        total_lines = 0
-        last_mod = None
-
-        for root, _dirs, files in os.walk(folder_path, onerror=lambda _error: None):
-            for f in files:
-                if not exts:
-                    match = True
-                else:
-                    match = any(f.lower().endswith(e) for e in exts)
-                if not match:
-                    continue
-
-                file_path = os.path.join(root, f)
-                relative_path = os.path.relpath(file_path, folder_path)
-                files_found.append(relative_path)
-
-                # aggiorna last_mod
-                try:
-                    mtime = os.path.getmtime(file_path)
-                except OSError:
-                    continue
-                if last_mod is None or mtime > last_mod:
-                    last_mod = mtime
-
-                # conteggio righe opzionale
-                if count_lines:
-                    try:
-                        try:
-                            with open(file_path, "r", encoding="utf-8") as fh:
-                                total_lines += sum(1 for _line in fh)
-                        except UnicodeDecodeError:
-                            with open(file_path, "r", encoding="latin-1", errors="replace") as fh:
-                                total_lines += sum(1 for _line in fh)
-                    except Exception:
-                        pass
-
-        num_file = len(files_found)
-        files_found.sort()
-
-        if last_mod is not None:
-            last_mod_str = datetime.fromtimestamp(last_mod).strftime("%Y-%m-%d %H:%M:%S")
-        else:
-            last_mod_str = "-"
-
-        age_str = _format_age(last_mod)
-
-        num_lines_value = total_lines if count_lines else None
-
-        results.append(
-            (folder_name, num_file, num_lines_value, files_found, last_mod_str, age_str)
-        )
-
-    results.sort(key=lambda x: x[0])
+    results.sort(key=lambda result: result[0])
     return results
 
 
