@@ -20,7 +20,7 @@ Non è un'AppImage; non richiede Python ma può richiedere librerie GUI di siste
 
 ## Primo avvio
 
-1. Scaricare il launcher dalla pagina **Releases**.
+1. Scaricare il launcher dalla pagina [Releases](https://github.com/rivros0/SMX/releases/latest).
 2. Avviarlo (su Linux: `chmod +x SMX-Launcher && ./SMX-Launcher`).
 3. Alla prima esecuzione premere **Aggiorna / Installa**.
 4. Attendere il termine del download e poi selezionare **Avvia SMX**.
@@ -37,6 +37,14 @@ Le installazioni risiedono in:
 Le directory dei progetti e degli elaborati sono **esterne** a questa area.
 Il launcher non le apre, cancella o migra. Evitare di salvare le verifiche
 nella directory di installazione del launcher.
+
+## Rinomina della repository
+
+La repository GitHub è `rivros0/SMX`. I launcher dalla release `v0.9.3`
+usano questo indirizzo. Per aggiornare il launcher, scaricare il nuovo
+`SMX-Launcher.exe` (Windows) o `SMX-Launcher` (Linux) e sostituire quello
+precedente: il pulsante di aggiornamento installa SMX, non il launcher stesso.
+Le installazioni e i dati esistenti rimangono nelle stesse directory.
 
 ## Pubblicazione di una release
 

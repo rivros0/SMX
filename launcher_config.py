@@ -1,6 +1,6 @@
 """Parametri pubblici e non sensibili del launcher SMX."""
 
-GITHUB_REPOSITORY = "rivros0/SMX-v0.9.1"
+GITHUB_REPOSITORY = "rivros0/SMX"
 GITHUB_API_URL = "https://api.github.com"
 CHECKSUM_ASSET = "SHA256SUMS.txt"
 
