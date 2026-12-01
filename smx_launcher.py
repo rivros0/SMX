@@ -198,8 +198,36 @@ def safe_member_path(root, member_name):
     return root.joinpath(*item.parts)
 
 
+def safe_symlink_target(root, link_path, link_target):
+    """
+    Convalida un link simbolico relativo all'interno del pacchetto Linux.
+
+    PyInstaller include collegamenti relativi alle librerie condivise:
+    sono ammessi soltanto quando il loro percorso risolto resta all'interno
+    della directory di estrazione. Link assoluti o di fuga sono rifiutati.
+    """
+    if not link_target or os.path.isabs(link_target):
+        raise RuntimeError("Link simbolico assoluto o vuoto nell'archivio.")
+    if "\\\\" in link_target or "\\" in link_target or ":" in link_target:
+        raise RuntimeError("Link simbolico non valido nell'archivio.")
+
+    destination_root = root.resolve()
+    target = (link_path.parent / link_target).resolve(strict=False)
+    try:
+        target.relative_to(destination_root)
+    except ValueError as error:
+        raise RuntimeError("Link simbolico esterno all'installazione.") from error
+    return target
+
+
 def unpack_archive(archive_path, destination):
-    """Estrae file regolari, senza seguire symlink o hardlink."""
+    """
+    Estrae file regolari e collegamenti simbolici interni al pacchetto.
+
+    I link PyInstaller Linux vengono creati soltanto dopo i file regolari:
+    impedisce che un percorso di output attraversi link creati dall'archivio.
+    Non sono consentiti link assoluti, fughe dalla directory o hardlink.
+    """
     destination.mkdir(parents=True, exist_ok=True)
     if archive_path.suffix == ".zip":
         with zipfile.ZipFile(archive_path) as archive:
@@ -207,7 +235,7 @@ def unpack_archive(archive_path, destination):
                 output = safe_member_path(destination, member.filename)
                 mode = (member.external_attr >> 16) & 0o170000
                 if mode == 0o120000:
-                    raise RuntimeError("Link simbolici non ammessi.")
+                    raise RuntimeError("Link simbolici ZIP non ammessi.")
                 if member.is_dir():
                     output.mkdir(parents=True, exist_ok=True)
                     continue
@@ -217,13 +245,29 @@ def unpack_archive(archive_path, destination):
                         shutil.copyfileobj(source, target)
     else:
         with tarfile.open(archive_path, "r:gz") as archive:
-            for member in archive.getmembers():
-                if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+            members = archive.getmembers()
+            symbolic_links = []
+
+            # Prima passata: convalida tutti i membri e tutti i link.
+            for member in members:
+                output = safe_member_path(destination, member.name)
+                if member.issym():
+                    safe_symlink_target(destination, output, member.linkname)
+                    symbolic_links.append((member, output))
+                    continue
+                if not (member.isfile() or member.isdir()):
                     raise RuntimeError("Elemento non consentito nell'archivio.")
+
+            # Seconda passata: scrive soltanto directory e file regolari.
+            for member in members:
+                if member.issym():
+                    continue
+
                 output = safe_member_path(destination, member.name)
                 if member.isdir():
                     output.mkdir(parents=True, exist_ok=True)
                     continue
+
                 output.parent.mkdir(parents=True, exist_ok=True)
                 source = archive.extractfile(member)
                 if source is None:
@@ -233,6 +277,16 @@ def unpack_archive(archive_path, destination):
                         shutil.copyfileobj(source, target)
                 if sys.platform == "linux":
                     os.chmod(output, member.mode & 0o755)
+
+            # Ultima passata: crea i soli link relativi e confinati.
+            # Non si possono sovrascrivere file o directory estratti.
+            for member, output in symbolic_links:
+                safe_symlink_target(destination, output, member.linkname)
+                if output.exists() or output.is_symlink():
+                    raise RuntimeError("Link simbolico duplicato nell'archivio.")
+                if not output.parent.is_dir() or output.parent.is_symlink():
+                    raise RuntimeError("Directory di link non consentita.")
+                os.symlink(member.linkname, output)
 
 
 def install_release(base, release):
