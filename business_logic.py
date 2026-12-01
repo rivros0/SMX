@@ -1,5 +1,6 @@
 import os
 import io
+from datetime import datetime
 import textwrap
 import re
 from tkinter import messagebox
@@ -37,6 +38,48 @@ def student_header(base_directory, folder_name):
     """Etichetta completa per ogni elaborato: cartella test e email dell'alunno."""
     student = _student_associations(base_directory).get(_test_key_from_folder(folder_name), "")
     return str(folder_name) + (" — " + str(student) if student else "")
+
+
+def build_export_header(base_directory, folder_name, header_options=None, class_name=""):
+    """
+    Crea l'intestazione selettiva senza influenzare il nome del PDF.
+
+    L'ordine di visualizzazione è fisso: Classe, Alunno, Cartella, Data.
+    Se le opzioni non sono state passate, tutte sono abilitate di default.
+    """
+    options = {
+        "class": True, "student": True, "folder": True, "date": True
+    }
+    if header_options is not None:
+        for key in options:
+            if key in header_options:
+                options[key] = bool(header_options[key])
+
+    result = []
+    actual_class = str(class_name).strip()
+    if not actual_class:
+        try:
+            from project_manager import VerificationProject
+            actual_class = str(
+                VerificationProject(base_directory).manifest.get("class_name", "")
+            ).strip()
+        except (OSError, ValueError, KeyError):
+            actual_class = ""
+
+    associations = _student_associations(base_directory)
+    test_folder = _test_key_from_folder(folder_name)
+
+    if options["class"]:
+        result.append("Classe: " + (actual_class or "—"))
+    if options["student"]:
+        student = str(associations.get(test_folder, "")).strip()
+        result.append("Alunno: " + (student or "—"))
+    if options["folder"]:
+        result.append("Cartella di test: " + test_folder)
+    if options["date"]:
+        result.append("Data: " + datetime.now().strftime("%d/%m/%Y"))
+
+    return "    |    ".join(result)
 
 
 # =============================================================================
@@ -242,8 +285,30 @@ def _add_header_to_page(page, header_text):
     margin_x = 40.0
     margin_y = height - 30.0
 
-    testo = str(header_text)
-    c.drawString(margin_x, margin_y, testo)
+    # Mantiene tutte le informazioni anche quando l'intestazione è lunga:
+    # le sezioni vengono distribuite in righe anziché tagliate.
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    text_sections = str(header_text).split("    |    ")
+    available_width = max(80.0, width - 2 * margin_x)
+    font_name = "Helvetica"
+    font_size = 8.0
+    lines = []
+    current_line = ""
+    for section in text_sections:
+        candidate = section
+        if current_line:
+            candidate = current_line + "    |    " + section
+        if current_line and stringWidth(candidate, font_name, font_size) > available_width:
+            lines.append(current_line)
+            current_line = section
+        else:
+            current_line = candidate
+    if current_line:
+        lines.append(current_line)
+
+    c.setFont(font_name, font_size)
+    for line_index, line_text in enumerate(lines):
+        c.drawString(margin_x, margin_y - line_index * 11.0, line_text)
 
     c.save()
     buffer_stream.seek(0)
@@ -616,7 +681,7 @@ def _add_header_to_page(page, header_text):
 # =============================================================================
 
 
-def create_individual_pdfs(base_directory, report_text):
+def create_individual_pdfs(base_directory, report_text, header_options=None, class_name=""):
     """
     Crea PDF individuali nella directory 00_Pdf.
 
@@ -806,11 +871,12 @@ def create_individual_pdfs(base_directory, report_text):
             doc.build(story)
             # Anche i PDF creati dal testo mix ricevono un'intestazione
             # costante su ogni pagina: cartella test + email completa.
-            header = student_header(base_dir, base_name)
+            header = build_export_header(base_dir, base_name, header_options, class_name)
             reader = PdfReader(pdf_path)
             writer = PdfWriter()
             for page in reader.pages:
-                _add_header_to_page(page, header)
+                if header:
+                    _add_header_to_page(page, header)
                 writer.add_page(page)
             temporary_pdf = pdf_path + ".tmp"
             with open(temporary_pdf, "wb") as output_stream:
@@ -890,7 +956,11 @@ def create_individual_pdfs(base_directory, report_text):
                 p_index = 0
                 while p_index < len(reader.pages):
                     page = reader.pages[p_index]
-                    _add_header_to_page(page, student_header(base_dir, entry_name))
+                    header = build_export_header(
+                        base_dir, entry_name, header_options, class_name
+                    )
+                    if header:
+                        _add_header_to_page(page, header)
                     writer.add_page(page)
                     pages_found = pages_found + 1
                     p_index = p_index + 1

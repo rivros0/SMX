@@ -135,9 +135,18 @@ class SessionManager:
                                              "line_count": int(line_count)})
         return entry
 
-    def add_sample(self, samples):
+    def add_sample(self, samples, baseline_override=None, complete_cycle=True):
+        """
+        Registra i campioni senza modificare il formato dello storico.
+
+        Per la scansione Live distribuita, baseline_override mantiene la
+        baseline per TUTTE le cartelle del primo giro. complete_cycle=False
+        evita di concluderla dopo la prima postazione.
+        """
         captured = []
         baseline = self._baseline_pending
+        if baseline_override is not None:
+            baseline = bool(baseline_override)
         for item in samples:
             if item.get("source_folder"):
                 entry = self.capture(
@@ -146,9 +155,13 @@ class SessionManager:
                 if entry is not None:
                     captured.append(entry)
         # Dopo il primo giro ogni variazione successiva viene valutata normalmente.
-        if samples:
+        if samples and complete_cycle:
             self._baseline_pending = False
         return captured
+
+    def complete_sampling_cycle(self):
+        """Conclude il primo giro soltanto dopo tutte le cartelle monitorate."""
+        self._baseline_pending = False
 
     def get_history(self, name):
         timeline = self.project.root / HISTORY_DIR / name / "timeline.jsonl"
