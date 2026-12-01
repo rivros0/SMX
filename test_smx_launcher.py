@@ -134,6 +134,7 @@ class LauncherTests(unittest.TestCase):
                 (source / "lib.so.1").write_bytes(b"library")
                 (source / "lib.so").symlink_to("lib.so.1")
                 build_release.PACKAGES.mkdir()
+                (build_release.DIST / "SMX-Launcher").write_bytes(b"launcher")
 
                 build_release.archive_linux()
                 archive_path = build_release.PACKAGES / "SMX-linux-x64.tar.gz"
