@@ -128,7 +128,14 @@ def create_frame_preparazione(root, global_config):
         """
         Scansiona le cartelle test01..test30 sulla directory remota,
         scrive il risultato nel log e aggiorna la tabella riepilogo.
+
+        Il timer resta disponibile ma, quando la scheda non è visibile,
+        NON accede al server: evita scansioni parallele a Live.
         """
+        if automatic and global_config["current_mode"].get() != "Preparazione":
+            schedule_next_scan()
+            return
+
         remote_dir = global_config["remote_directory"].get().strip()
         if not remote_dir:
             if automatic:
