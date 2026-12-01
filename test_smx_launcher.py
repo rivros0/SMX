@@ -117,6 +117,36 @@ class LauncherTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 unpack_archive(tar_path, root / "install")
 
+    @unittest.skipUnless(os.name == "posix", "Richiede link simbolici POSIX")
+    def test_release_archive_contains_no_symlinks_for_old_launcher(self):
+        """Le build Linux devono restare installabili anche dal launcher 0.9.3."""
+        import build_release
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            old_dist = build_release.DIST
+            old_packages = build_release.PACKAGES
+            try:
+                build_release.DIST = root / "dist"
+                build_release.PACKAGES = root / "release-assets"
+                source = build_release.DIST / "SMX" / "_internal"
+                source.mkdir(parents=True)
+                (source / "lib.so.1").write_bytes(b"library")
+                (source / "lib.so").symlink_to("lib.so.1")
+                build_release.PACKAGES.mkdir()
+
+                build_release.archive_linux()
+                archive_path = build_release.PACKAGES / "SMX-linux-x64.tar.gz"
+                with tarfile.open(archive_path, "r:gz") as archive:
+                    names = archive.getnames()
+                    self.assertIn("SMX/_internal/lib.so", names)
+                    for member in archive.getmembers():
+                        self.assertFalse(member.issym())
+                        self.assertFalse(member.islnk())
+            finally:
+                build_release.DIST = old_dist
+                build_release.PACKAGES = old_packages
+
     def test_manual_restore_preserves_current_as_previous(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
