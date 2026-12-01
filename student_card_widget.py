@@ -23,6 +23,9 @@ class StudentCard(tk.Frame):
         self.alert_active = False
         self.alert_phase = 0
         self._flash_after = None
+        self._loading_after = None
+        self._loading_phase = 0
+        self._is_loading = False
         self.grid(row=row, column=col, padx=4, pady=3, sticky="w")
         self.grid_propagate(False)
         self.bind("<Destroy>", self._on_destroy, add="+")
@@ -61,13 +64,43 @@ class StudentCard(tk.Frame):
 
         self.actions = tk.Frame(self, bg=self.NORMAL_BG)
         self.actions.grid(row=0, column=4, rowspan=2, padx=(0, 4), pady=5, sticky="e")
+        # Indicatore di lettura visibile soltanto nella cartella attualmente
+        # interrogata. Il suo timer è locale alla card e non usa la rete.
+        self.loading_label = tk.Label(
+            self.actions, text="◴", bg=self.NORMAL_BG, fg="#0369a1",
+            font=("Segoe UI", 13, "bold"), width=2
+        )
         self.dismiss_button = ttk.Button(self.actions, text="Chiudi", width=7, command=self.reset_alert)
         add_tooltip(self.dismiss_button, "Chiude l'alert per questa versione dell'elaborato.")
         self._background_widgets = (
             self, self.test_label, self.name_label, self.lines_label, self.delta_label,
-            self.time_label, self.sparkline, self.actions,
+            self.time_label, self.sparkline, self.actions, self.loading_label,
         )
         self.update_card()
+
+    def set_loading(self, active):
+        """Attiva/disattiva l'animazione della sola card in scansione."""
+        if active == self._is_loading:
+            return
+
+        self._is_loading = active
+        if self._loading_after is not None:
+            self.after_cancel(self._loading_after)
+            self._loading_after = None
+
+        if active:
+            self.loading_label.pack(side="left", padx=(0, 3))
+            self._animate_loading()
+        else:
+            self.loading_label.pack_forget()
+
+    def _animate_loading(self):
+        if not self._is_loading or not self.winfo_exists():
+            return
+        frames = ("◴", "◷", "◶", "◵")
+        self.loading_label.config(text=frames[self._loading_phase])
+        self._loading_phase = (self._loading_phase + 1) % len(frames)
+        self._loading_after = self.after(180, self._animate_loading)
 
     def update_card(self):
         self.history = self.session_manager.get_history(self.student_name)
@@ -148,6 +181,13 @@ class StudentCard(tk.Frame):
         self.configure(highlightbackground="#dc2626" if color != self.NORMAL_BG else "#cbd5e1")
 
     def _on_destroy(self, _event):
+        if self._loading_after is not None:
+            try:
+                self.after_cancel(self._loading_after)
+            except tk.TclError:
+                pass
+            self._loading_after = None
+        self._is_loading = False
         if self._flash_after is not None:
             try:
                 self.after_cancel(self._flash_after)
