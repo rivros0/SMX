@@ -224,6 +224,8 @@ def create_frame_live(root, global_config):
                                           display_name=display_name)
         dashboard_container.update_idletasks()
         canvas.configure(scrollregion=canvas.bbox("all"))
+        if scan_state["active"] and scan_state["current"] is not None:
+            set_scanning_card(scan_state["current"])
 
     def schedule_dashboard_layout():
         nonlocal dashboard_layout_job
@@ -676,9 +678,13 @@ def create_frame_live(root, global_config):
         btn_collect.config(state="disabled")
         btn_finalize.config(text="Consegna finalizzata", state="disabled", bg="#e2e8f0")
 
-    def on_destroy(_event=None):
-        # Chiude i timer, evitando richieste a widget Tk già distrutti.
+    def on_destroy(event):
+        # I Destroy dei figli risalgono ai padri: chiudiamo i timer soltanto
+        # quando viene distrutto il frame Live, non una singola card.
         nonlocal scan_poll_job
+        if event.widget is not frame:
+            return
+        scan_state["token"] += 1
         cancel_scan_timer()
         if scan_poll_job is not None:
             try:
