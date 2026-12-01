@@ -64,7 +64,10 @@ def archive_windows():
 def archive_linux():
     path = PACKAGES / "SMX-linux-x64.tar.gz"
     source = DIST / "SMX"
-    with tarfile.open(path, "w:gz") as target:
+    # Copia i file referenziati dai symlink invece di archiviare i link.
+    # Questo mantiene la compatibilità anche con i launcher Linux più vecchi,
+    # che rifiutavano qualsiasi collegamento simbolico nei file tar.gz.
+    with tarfile.open(path, "w:gz", dereference=True) as target:
         target.add(source, arcname="SMX", recursive=True)
     launcher = PACKAGES / "SMX-Launcher"
     shutil.copyfile(DIST / "SMX-Launcher", launcher)
