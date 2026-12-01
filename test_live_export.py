@@ -31,7 +31,7 @@ class ExportHeaderTests(unittest.TestCase):
         self.assertIn("Classe: 4ASA", result)
         self.assertIn("Alunno: studente@example.edu", result)
         self.assertIn("Cartella di test: test01", result)
-        self.assertRegex(result, r"Data: \\d{2}/\\d{2}/\\d{4}")
+        self.assertRegex(result, r"Data: \d{2}/\d{2}/\d{4}")
 
     def test_each_field_is_independent(self):
         options = {
@@ -62,13 +62,13 @@ class RemoteFolderScannerTests(unittest.TestCase):
         (self.remote / "test01").mkdir(parents=True)
         (self.remote / "test02").mkdir(parents=True)
         (self.remote / "test01" / "program.py").write_text(
-            "print(1)\\nprint(2)\\n", encoding="utf-8"
+            "print(1)\nprint(2)\n", encoding="utf-8"
         )
         (self.remote / "test01" / "notes.txt").write_text(
-            "notes\\n", encoding="utf-8"
+            "notes\n", encoding="utf-8"
         )
         (self.remote / "test02" / "program.py").write_text(
-            "print(3)\\n", encoding="utf-8"
+            "print(3)\n", encoding="utf-8"
         )
 
     def tearDown(self):
@@ -104,8 +104,8 @@ class SessionBaselineTests(unittest.TestCase):
             second = base / "test02"
             first.mkdir()
             second.mkdir()
-            (first / "x.py").write_text("print(1)\\n", encoding="utf-8")
-            (second / "x.py").write_text("print(2)\\n", encoding="utf-8")
+            (first / "x.py").write_text("print(1)\n", encoding="utf-8")
+            (second / "x.py").write_text("print(2)\n", encoding="utf-8")
 
             manager = SessionManager(str(project_directory), extensions=".py")
             for name, folder in (("test01", first), ("test02", second)):
@@ -118,7 +118,7 @@ class SessionBaselineTests(unittest.TestCase):
                 self.assertTrue(captured[0]["baseline"])
 
             manager.complete_sampling_cycle()
-            (first / "x.py").write_text("print(1)\\nprint(2)\\n", encoding="utf-8")
+            (first / "x.py").write_text("print(1)\nprint(2)\n", encoding="utf-8")
             next_sample = manager.add_sample(
                 [{"name": "test01", "source_folder": str(first), "line_count": 2}],
             )
