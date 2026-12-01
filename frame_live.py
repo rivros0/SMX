@@ -544,6 +544,10 @@ def create_frame_live(root, global_config):
         cancel_scan_timer()
         if is_finalized or scan_state["active"]:
             return
+        if global_config["current_mode"].get() != "Live" and monitoring_active:
+            # La scheda non visibile non deve generare traffico periodico.
+            schedule_automatic_scan()
+            return
 
         remote_path = global_config["remote_directory"].get().strip()
         if not remote_path or not os.path.isdir(remote_path):
