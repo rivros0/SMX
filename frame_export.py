@@ -36,6 +36,23 @@ def create_frame_export(root, global_config):
     """
     frame = tk.Frame(root, bg=YELLOW_BG)
 
+    # Le quattro sezioni dell'intestazione sono indipendenti e attive
+    # per impostazione predefinita. Influiscono soltanto sul PDF generato.
+    header_flags = {
+        "class": tk.BooleanVar(value=True),
+        "student": tk.BooleanVar(value=True),
+        "folder": tk.BooleanVar(value=True),
+        "date": tk.BooleanVar(value=True),
+    }
+
+    def get_header_options():
+        return {
+            "class": header_flags["class"].get(),
+            "student": header_flags["student"].get(),
+            "folder": header_flags["folder"].get(),
+            "date": header_flags["date"].get(),
+        }
+
     # ======================================================================
     #  UTILITY LOCALI
     # ======================================================================
@@ -239,7 +256,11 @@ def create_frame_export(root, global_config):
             global_config["intro_text"].get(),
             log_text,
         )
-        business_logic.create_individual_pdfs(base_dir, log_text)
+        business_logic.create_individual_pdfs(
+            base_dir, log_text,
+            header_options=get_header_options(),
+            class_name=global_config["class_name"].get(),
+        )
         _rename_individual_pdfs_with_verifica()
         update_file_list()
         log_text.see("end")
@@ -273,7 +294,11 @@ def create_frame_export(root, global_config):
         pdf_files = _list_pdfs_filtered()
         if not pdf_files:
             # provo a generare prima i PDF, poi riprovo
-            business_logic.create_individual_pdfs(base_dir, log_text)
+            business_logic.create_individual_pdfs(
+                base_dir, log_text,
+                header_options=get_header_options(),
+                class_name=global_config["class_name"].get(),
+            )
             _rename_individual_pdfs_with_verifica()
             pdf_files = _list_pdfs_filtered()
 
@@ -370,32 +395,53 @@ def create_frame_export(root, global_config):
     utils.add_tooltip(btn_refresh_list, "Rilegge i file presenti in 00_MixOutput e aggiorna l'elenco.")
 
     # ======================================================================
-    #  RIGA 2-3: TEXT AREA ELENCO FILE OUTPUT (00_MixOutput)
+    #  RIGA 2: INTESTAZIONE DEI PDF
+    # ======================================================================
+    header_controls = tk.LabelFrame(
+        frame, text="Elementi da includere nell'intestazione dei PDF",
+        bg=YELLOW_BG, padx=8, pady=5
+    )
+    header_controls.grid(
+        row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(4, 8)
+    )
+    for option_key, label in (
+        ("class", "Classe"),
+        ("student", "Alunno"),
+        ("folder", "Cartella di test"),
+        ("date", "Data (gg/mm/aaaa)"),
+    ):
+        tk.Checkbutton(
+            header_controls, text=label, variable=header_flags[option_key],
+            bg=YELLOW_BG, activebackground=YELLOW_BG
+        ).pack(side="left", padx=(0, 20))
+
+    # ======================================================================
+    #  RIGHE 3-4: TEXT AREA ELENCO FILE OUTPUT (00_MixOutput)
     # ======================================================================
 
     lbl_files = tk.Label(frame, text="File presenti in 00_MixOutput:", bg=YELLOW_BG)
-    lbl_files.grid(row=2, column=0, sticky="nw", padx=8, pady=4)
+    lbl_files.grid(row=3, column=0, sticky="nw", padx=8, pady=4)
 
     file_list_text = tk.Text(frame, width=80, height=10, bg="#fffbe6")
-    file_list_text.grid(row=3, column=0, columnspan=3, sticky="nsew", padx=8, pady=4)
+    file_list_text.grid(row=4, column=0, columnspan=3, sticky="nsew", padx=8, pady=4)
 
     scrollbar_files = Scrollbar(frame, orient="vertical", command=file_list_text.yview)
-    scrollbar_files.grid(row=3, column=3, sticky="ns", pady=4)
+    scrollbar_files.grid(row=4, column=3, sticky="ns", pady=4)
     file_list_text.config(yscrollcommand=scrollbar_files.set)
     utils.enable_mousewheel(file_list_text)
 
     # ======================================================================
-    #  RIGA 4-5: LOG / REPORT
+    #  RIGHE 5-6: LOG / REPORT
     # ======================================================================
 
     lbl_log = tk.Label(frame, text="Log / Report:", bg=YELLOW_BG)
-    lbl_log.grid(row=4, column=0, sticky="nw", padx=8, pady=4)
+    lbl_log.grid(row=5, column=0, sticky="nw", padx=8, pady=4)
 
     log_text = tk.Text(frame, width=80, height=10, bg="#fffdf0")
-    log_text.grid(row=5, column=0, columnspan=3, sticky="nsew", padx=8, pady=4)
+    log_text.grid(row=6, column=0, columnspan=3, sticky="nsew", padx=8, pady=4)
 
     scrollbar_log = Scrollbar(frame, orient="vertical", command=log_text.yview)
-    scrollbar_log.grid(row=5, column=3, sticky="ns", pady=4)
+    scrollbar_log.grid(row=6, column=3, sticky="ns", pady=4)
     log_text.config(yscrollcommand=scrollbar_log.set)
     utils.enable_mousewheel(log_text)
 
@@ -404,8 +450,8 @@ def create_frame_export(root, global_config):
     # ======================================================================
 
     frame.columnconfigure(1, weight=1)
-    frame.rowconfigure(3, weight=1)
-    frame.rowconfigure(5, weight=1)
+    frame.rowconfigure(4, weight=1)
+    frame.rowconfigure(6, weight=1)
 
     # ======================================================================
     #  AGGIORNAMENTO ELENCO (con filtro '00*')
