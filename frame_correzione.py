@@ -51,6 +51,13 @@ def create_frame_correzione(root, global_config):
     )
     entry_extension.grid(row=0, column=1, sticky="w", padx=10, pady=5)
 
+    # Nomi completi separati da virgola o punto e virgola.
+    lbl_excluded = tk.Label(frame_correzione, text="File da escludere:", bg="white")
+    lbl_excluded.grid(row=0, column=2, sticky="e", padx=10, pady=5)
+    entry_excluded = tk.Entry(frame_correzione, textvariable=global_config["excluded_names"], width=35)
+    entry_excluded.grid(row=0, column=3, sticky="ew", padx=10, pady=5)
+    utils.add_tooltip(entry_excluded, "Nomi completi, es. config.php, traccia.pdf (anche nelle sottocartelle).")
+
     # ======================================================================
     # RIGA 1: INTRO / PROMPT (opzioni avanzate, nascoste inizialmente)
     # ======================================================================
@@ -360,9 +367,10 @@ def create_frame_correzione(root, global_config):
             test_key = subdir_name.rsplit("__", 1)[-1]
             student = associations.get(test_key, "—")
             stats = utils.count_directory_content(os.path.join(path, subdir_name), entry_extension)
+            selected = business_logic.selected_source_files(os.path.join(path, subdir_name), entry_extension.get(), entry_excluded.get())
             tree.insert("", "end", values=(
-                subdir_name, student, stats[0], stats[1], stats[2],
-                ", ".join(stats[3]), "",
+                subdir_name, student, stats[0], stats[1], len(selected),
+                ", ".join(os.path.basename(item) for item in selected), "",
             ))
 
 
@@ -410,6 +418,7 @@ def create_frame_correzione(root, global_config):
             report_text,
             include_prompt_var.get(),
             False,
+            excluded_names=entry_excluded.get(),
         )
 
     btn_mix.config(command=do_mix)
