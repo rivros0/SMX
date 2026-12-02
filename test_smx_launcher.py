@@ -168,5 +168,83 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(manifest["previous"], "v1.1.0")
 
 
+
+class LauncherRefreshTests(unittest.TestCase):
+    def run_launcher(self, responses, check):
+        from unittest.mock import patch
+        import smx_launcher
+
+        widgets = []
+        callbacks = []
+
+        class Widget:
+            def __init__(self, *args, **kwargs):
+                self.options = kwargs
+                widgets.append(self)
+
+            def pack(self, **kwargs):
+                pass
+
+            def configure(self, **kwargs):
+                self.options.update(kwargs)
+
+            def title(self, *args):
+                pass
+
+            geometry = title
+            resizable = title
+
+            def after(self, delay, callback):
+                callbacks.append(callback)
+
+            def mainloop(self):
+                callbacks.pop(0)()
+                check(widgets, callbacks)
+
+        class ImmediateThread:
+            def __init__(self, target, **kwargs):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(smx_launcher, 'user_application_directory', return_value=Path(folder)), \
+                 patch.object(smx_launcher, 'current_version', return_value='v0.9.4'), \
+                 patch.object(smx_launcher, 'previous_version', return_value=''), \
+                 patch.object(smx_launcher, 'local_executable', return_value=Path(folder) / 'SMX'), \
+                 patch.object(smx_launcher, 'latest_release', side_effect=responses) as fetch, \
+                 patch.object(smx_launcher.threading, 'Thread', ImmediateThread), \
+                 patch.object(smx_launcher.tk, 'Tk', Widget), \
+                 patch.object(smx_launcher.tk, 'Label', Widget), \
+                 patch.object(smx_launcher.tk, 'Frame', Widget), \
+                 patch.object(smx_launcher.tk, 'Button', Widget):
+                smx_launcher.main()
+                self.assertEqual(fetch.call_count, 2)
+
+    def test_manual_check_detects_release_published_after_startup(self):
+        def check(widgets, callbacks):
+            update = next(w for w in widgets if w.options.get('text') == 'Aggiorna / Installa')
+            refresh = next(w for w in widgets if w.options.get('text') == 'Controlla aggiornamenti')
+            self.assertEqual(update.options['state'], 'disabled')
+            refresh.options['command']()
+            self.assertEqual(refresh.options['state'], 'disabled')
+            callbacks.pop(0)()
+            self.assertEqual(update.options['state'], 'normal')
+            self.assertEqual(refresh.options['state'], 'normal')
+            self.assertTrue(any(w.options.get('text') == 'Disponibile la versione v0.9.5' for w in widgets))
+        self.run_launcher([{'version': 'v0.9.4', 'assets': {}}, {'version': 'v0.9.5', 'assets': {}}], check)
+
+    def test_failed_check_shows_reason_and_can_be_retried(self):
+        def check(widgets, callbacks):
+            self.assertTrue(any('HTTP Error 403' in w.options.get('text', '') for w in widgets))
+            refresh = next(w for w in widgets if w.options.get('text') == 'Controlla aggiornamenti')
+            self.assertEqual(refresh.options['state'], 'normal')
+            refresh.options['command']()
+            callbacks.pop(0)()
+            self.assertTrue(any(w.options.get('text') == 'Disponibile la versione v0.9.5' for w in widgets))
+        self.run_launcher([RuntimeError('HTTP Error 403'), {'version': 'v0.9.5', 'assets': {}}], check)
+
+
 if __name__ == "__main__":
     unittest.main()

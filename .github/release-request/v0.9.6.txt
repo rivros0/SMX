@@ -1,0 +1,1 @@
+Release SMX v0.9.6: rebuild Windows and Linux launchers with manual update checks and visible connection errors.

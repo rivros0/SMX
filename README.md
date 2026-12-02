@@ -26,6 +26,11 @@ Non è un'AppImage; non richiede Python ma può richiedere librerie GUI di siste
 4. Attendere il termine del download e poi selezionare **Avvia SMX**.
 
 Ai successivi avvii l'aggiornamento viene **controllato**, non installato.
+Dal launcher v0.9.6, **Controlla aggiornamenti** permette di ripetere il controllo
+se una release esce mentre il launcher è aperto o dopo un errore di rete.
+Un controllo non riuscito mostra il motivo: non equivale a una versione aggiornata.
+Per ottenere questo pulsante, scaricare e sostituire il launcher stesso dalla
+pagina Releases; aggiornare SMX dal launcher non sostituisce il launcher.
 Il pulsante **Versione precedente** permette il ripristino manuale dopo
 l'installazione di almeno due versioni. Senza connessione Internet si può
 continuare a utilizzare l'ultima versione locale.

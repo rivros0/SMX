@@ -352,11 +352,11 @@ def main():
     base = user_application_directory()
     base.mkdir(parents=True, exist_ok=True)
     events = queue.Queue()
-    state = {"release": None, "busy": False}
+    state = {"release": None, "busy": False, "checking": False}
 
     root = tk.Tk()
     root.title("SMX - Avvio e aggiornamenti")
-    root.geometry("680x295")
+    root.geometry("680x370")
     root.resizable(False, False)
     root.configure(bg="#f7f9fc")
 
@@ -374,7 +374,8 @@ def main():
     version_label = tk.Label(root, text=description, bg="#f7f9fc")
     version_label.pack(pady=4)
 
-    status = tk.Label(root, text="Controllo aggiornamenti in corso...", bg="#f7f9fc")
+    status = tk.Label(root, text="Controllo aggiornamenti in corso...", bg="#f7f9fc",
+                      wraplength=630)
     status.pack(pady=8)
 
     controls = tk.Frame(root, bg="#f7f9fc")
@@ -390,6 +391,9 @@ def main():
     )
     rollback_button.pack(side="left", padx=7)
 
+    check_button = tk.Button(root, text="Controlla aggiornamenti", width=24)
+    check_button.pack(pady=5)
+
     def refresh_restore_control():
         if previous_version(base):
             rollback_button.configure(state="normal")
@@ -397,7 +401,7 @@ def main():
             rollback_button.configure(state="disabled")
 
     def on_restore():
-        if state["busy"]:
+        if state["busy"] or state["checking"]:
             return
         candidate = previous_version(base)
         if not candidate:
@@ -438,7 +442,7 @@ def main():
             events.put(("install_error", str(error)))
 
     def on_update():
-        if state["busy"] or state["release"] is None:
+        if state["busy"] or state["checking"] or state["release"] is None:
             return
         release = state["release"]
         confirmation = messagebox.askyesno(
@@ -450,6 +454,9 @@ def main():
         if not confirmation:
             return
         state["busy"] = True
+        check_button.configure(state="disabled")
+        launch_button.configure(state="disabled")
+        rollback_button.configure(state="disabled")
         update_button.configure(state="disabled")
         status.configure(text="Download e verifica dell'aggiornamento in corso...")
         threading.Thread(target=install_worker, args=(release,), daemon=True).start()
@@ -461,10 +468,25 @@ def main():
         except Exception as error:
             events.put(("check_error", str(error)))
 
+    def on_check():
+        if state["busy"] or state["checking"]:
+            return
+        state["checking"] = True
+        state["release"] = None
+        check_button.configure(state="disabled")
+        update_button.configure(state="disabled")
+        rollback_button.configure(state="disabled")
+        status.configure(text="Controllo aggiornamenti in corso...")
+        threading.Thread(target=check_worker, daemon=True).start()
+
     def poll_events():
         try:
             while True:
                 kind, value = events.get_nowait()
+                if kind in ("checked", "check_error"):
+                    state["checking"] = False
+                    check_button.configure(state="normal")
+                    refresh_restore_control()
                 if kind == "checked":
                     state["release"] = value
                     local = current_version(base)
@@ -478,11 +500,14 @@ def main():
                         status.configure(text="Disponibile la versione " + value["version"])
                         update_button.configure(state="normal")
                     else:
-                        status.configure(text="SMX è aggiornato.")
+                        status.configure(text="SMX è aggiornato. Ultima versione online: " + value["version"])
+                        update_button.configure(state="disabled")
                 elif kind == "check_error":
-                    status.configure(text="Controllo online non disponibile. Avvio offline possibile.")
+                    status.configure(text="Controllo online non riuscito: {}\n"
+                                     "Puoi riprovare con Controlla aggiornamenti o avviare SMX offline.".format(value))
                 elif kind == "installed":
                     state["busy"] = False
+                    check_button.configure(state="normal")
                     new_version = current_version(base)
                     version_label.configure(text="Versione installata: " + new_version)
                     status.configure(text="Aggiornamento completato. SMX pronto all'avvio.")
@@ -491,6 +516,9 @@ def main():
                     refresh_restore_control()
                 elif kind == "install_error":
                     state["busy"] = False
+                    check_button.configure(state="normal")
+                    launch_button.configure(state="normal" if local_executable(base) else "disabled")
+                    refresh_restore_control()
                     status.configure(text="Aggiornamento non riuscito; versione precedente conservata.")
                     update_button.configure(state="normal")
                     messagebox.showerror("Aggiornamento SMX", value)
@@ -502,11 +530,12 @@ def main():
     launch_button.configure(command=on_launch)
     update_button.configure(command=on_update)
     rollback_button.configure(command=on_restore)
+    check_button.configure(command=on_check)
     refresh_restore_control()
     if local_executable(base) is None:
         launch_button.configure(state="disabled")
     root.after(150, poll_events)
-    threading.Thread(target=check_worker, daemon=True).start()
+    on_check()
     root.mainloop()
 
 
