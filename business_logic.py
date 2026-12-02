@@ -332,7 +332,7 @@ def mix_files(lbl_or_var_directory,
               tree,
               report_text,
               include_prompt,
-              include_subdir=False):
+              include_subdir=False, excluded_names=""):
     """
     Funzione principale richiamata dalla scheda di Correzione per creare
     tutti i file di mix all'interno della directory 00_MixOutput.
@@ -412,6 +412,7 @@ def mix_files(lbl_or_var_directory,
                     output_directory=output_directory,
                     include_prompt=include_prompt,
                     include_subdir=include_subdir,
+                    excluded_names=excluded_names,
                 )
 
                 # Log dell'operazione
@@ -433,22 +434,61 @@ def mix_files(lbl_or_var_directory,
     report_text.see("end")
 
 
+# =============================================================================
+# SELEZIONE COMUNE DEI FILE DELLA VERIFICA
+# =============================================================================
+
+def selected_source_files(directory, extensions, excluded_names=""):
+    """Seleziona ricorsivamente i file, senza entrare nelle cartelle di servizio."""
+    extensions = _parse_extensions(extensions)
+    excluded = set()
+    for name in str(excluded_names or "").replace(";", ",").split(","):
+        if name.strip():
+            excluded.add(name.strip().casefold())
+    paths = []
+    for root, dirs, files in os.walk(directory):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("00"))
+        for name in sorted(files):
+            if name.casefold() in excluded:
+                continue
+            if any(name.lower().endswith(ext) for ext in extensions):
+                paths.append(os.path.join(root, name))
+    return paths
+
+
+def read_source_text(path):
+    """Estrae il testo PDF senza leggere i dati binari come codice."""
+    if path.lower().endswith(".pdf"):
+        reader = PdfReader(path)
+        parts = []
+        for index, page in enumerate(reader.pages, 1):
+            content = page.extract_text()
+            if not content or not content.strip():
+                content = "[Pagina senza testo estraibile]"
+            parts.append("[Pagina " + str(index) + "]\n" + content)
+        return "\n\n".join(parts)
+    try:
+        with open(path, "r", encoding="utf-8") as source:
+            return source.read()
+    except UnicodeDecodeError:
+        with open(path, "r", encoding="latin-1", errors="replace") as source:
+            return source.read()
+
+
 def create_mix_file(base_directory,
                     subdir,
                     prompt_string,
                     extensions,
                     output_directory,
                     include_prompt,
-                    include_subdir):
+                    include_subdir, excluded_names=""):
     """
     Crea il file di mix per una specifica subdirectory (es. test01).
 
     - Cerca ricorsivamente tutti i file con le estensioni indicate;
     - Ignora qualunque sottocartella che inizi con '00';
     - Scrive un file '<subdir>_mix.txt' nella directory 00_MixOutput.
-    - ESCLUDE SEMPRE i file PDF dal mix, anche se l'estensione '.pdf'
-      è presente in 'extensions', per evitare di scrivere contenuto
-      binario nel file di testo.
+    - Estrae il testo dei PDF selezionati e applica le esclusioni per nome.
     """
     if not isinstance(extensions, list) and not isinstance(extensions, tuple):
         extensions = _parse_extensions(extensions)
@@ -467,50 +507,20 @@ def create_mix_file(base_directory,
     mix_file_path = os.path.join(output_directory, subdir + "_mix.txt")
 
     try:
-        files_to_mix = []
-
-        for root, dirs, files in os.walk(full_path):
-            # esclude sottocartelle che iniziano con '00'
-            safe_dirs = []
-            j = 0
-            while j < len(dirs):
-                dname = str(dirs[j])
-                if not dname.startswith("00"):
-                    safe_dirs.append(dname)
-                j = j + 1
-            dirs[:] = safe_dirs
-
-            k = 0
-            while k < len(files):
-                file_name = files[k]
-                k = k + 1
-
-                lower_name = str(file_name).lower()
-
-                # ESCLUSIONE FORZATA DEI PDF DAL MIX DI TESTO
-                if lower_name.endswith(".pdf"):
-                    continue
-
-                match = False
-                m = 0
-                while m < len(normalized_exts):
-                    ext = normalized_exts[m]
-                    if lower_name.endswith(ext):
-                        match = True
-                        break
-                    m = m + 1
-
-                if match:
-                    files_to_mix.append(os.path.join(root, file_name))
+        files_to_mix = selected_source_files(full_path, normalized_exts, excluded_names)
+        warnings = []
 
         if len(files_to_mix) == 0:
             message = (
                 "Nessun file con estensioni "
                 + ", ".join(normalized_exts)
-                + " (esclusi i PDF) trovato nella subdirectory "
+                + " trovato nella subdirectory "
                 + subdir
                 + " (sottocartelle '00*' escluse). File di mix NON creato.\n"
             )
+            # Non lasciare un vecchio mix con file ora esclusi.
+            if os.path.isfile(mix_file_path):
+                os.remove(mix_file_path)
             return message, None
 
         with open(mix_file_path, "w", encoding="utf-8") as mix_file:
@@ -542,16 +552,10 @@ def create_mix_file(base_directory,
                 z = z + 1
 
                 try:
-                    with open(file_path, "r", encoding="utf-8") as current_file:
-                        content = current_file.read()
-                except UnicodeDecodeError:
-                    with open(
-                        file_path,
-                        "r",
-                        encoding="latin-1",
-                        errors="replace",
-                    ) as current_file:
-                        content = current_file.read()
+                    content = read_source_text(file_path)
+                except Exception as exc:
+                    content = "[Errore di lettura: " + str(exc) + "]"
+                    warnings.append(file_path + ": " + str(exc))
 
                 content = _normalize_text(content)
 
@@ -567,6 +571,8 @@ def create_mix_file(base_directory,
             + mix_file_path
             + "\n"
         )
+        for warning in warnings:
+            message += "ATTENZIONE: " + warning + "\n"
         return message, mix_file_path
 
     except Exception as exc:
@@ -574,7 +580,7 @@ def create_mix_file(base_directory,
         return message, None
 
 
-def create_missing_mix_files(base_directory, extensions_text, prompt_string, report_text=None):
+def create_missing_mix_files(base_directory, extensions_text, prompt_string, report_text=None, excluded_names=""):
     """Crea solo i mix mancanti nella copia locale, senza sovrascrivere nulla."""
     base_dir = _extract_directory(base_directory)
     if not base_dir or not os.path.isdir(base_dir):
@@ -616,7 +622,7 @@ def create_missing_mix_files(base_directory, extensions_text, prompt_string, rep
             continue
         message, result_path = create_mix_file(
             base_dir, folder, prompt_string, extensions, output_directory,
-            include_prompt=True, include_subdir=False,
+            include_prompt=True, include_subdir=False, excluded_names=excluded_names,
         )
         if report_text is not None:
             report_text.insert("end", message)
@@ -679,6 +685,82 @@ def _add_header_to_page(page, header_text):
 # =============================================================================
 #  CREAZIONE PDF INDIVIDUALI DA *_mix.txt
 # =============================================================================
+
+
+def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names="",
+                         header_options=None, class_name=""):
+    """Crea un unico PDF per studente dai sorgenti selezionati.
+    Il codice viene impaginato; le pagine PDF originali non vengono convertite.
+    Restituisce esclusivamente i percorsi prodotti in questa esecuzione.
+    """
+    import data_handler
+
+    base_dir = _extract_directory(base_directory)
+    output = os.path.join(base_dir, "00_Pdf")
+    if not os.path.isdir(base_dir) or not _parse_extensions(extensions):
+        report_text.insert("end", "Directory o estensioni non valide.\n")
+        return []
+    os.makedirs(output, exist_ok=True)
+    generated = []
+    style = ParagraphStyle("SMXSource", fontName="Courier", fontSize=9, leading=11)
+
+    for folder in sorted(os.listdir(base_dir)):
+        directory = os.path.join(base_dir, folder)
+        if not os.path.isdir(directory) or not data_handler.is_local_student_folder(folder):
+            continue
+        paths = selected_source_files(directory, extensions, excluded_names)
+        if not paths:
+            continue
+        writer = PdfWriter()
+        header = build_export_header(base_dir, folder, header_options, class_name)
+        target = os.path.join(output, folder + "_mix.pdf")
+        temporary = target + ".tmp"
+        try:
+            # Accorpa i blocchi di codice e inserisce i PDF nella stessa sequenza.
+            text_blocks = []
+            for path in paths:
+                if path.lower().endswith(".pdf"):
+                    if text_blocks:
+                        _append_source_pages(writer, text_blocks, style, header)
+                        text_blocks = []
+                    reader = PdfReader(path)
+                    for page in reader.pages:
+                        # Nessun overlay sull'originale: protegge diagrammi e intestazioni.
+                        writer.add_page(page)
+                else:
+                    content = _normalize_text(read_source_text(path))
+                    text_blocks.append("###############################################################\n\n"
+                                       + os.path.relpath(path, directory) + "\n" + content)
+            if text_blocks:
+                _append_source_pages(writer, text_blocks, style, header)
+            if len(writer.pages) == 0:
+                continue
+            with open(temporary, "wb") as stream:
+                writer.write(stream)
+            os.replace(temporary, target)
+            generated.append(target)
+            report_text.insert("end", "Creato PDF: " + target + "\n")
+        except Exception as exc:
+            report_text.insert("end", "ERRORE PDF " + folder + ": " + str(exc) + "\n")
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
+    report_text.see("end")
+    return generated
+
+
+def _append_source_pages(writer, blocks, style, header):
+    """Impagina il testo in memoria, conservando il font e le intestazioni SMX."""
+    buffer = io.BytesIO()
+    document = SimpleDocTemplate(buffer, pagesize=A4)
+    content = wrap_preserve_indent("\n\n".join(blocks), 95)
+    document.build([Preformatted(content, style)])
+    buffer.seek(0)
+    reader = PdfReader(buffer)
+    for page in reader.pages:
+        if header:
+            _add_header_to_page(page, header)
+        writer.add_page(page)
 
 
 def create_individual_pdfs(base_directory, report_text, header_options=None, class_name=""):
