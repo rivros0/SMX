@@ -144,7 +144,7 @@ def create_frame_export(root, global_config):
                 i = i + 1
         return files
 
-    def _rename_individual_pdfs_with_verifica():
+    def _rename_individual_pdfs_with_verifica(generated_paths=None):
         """
         Rinomina gli elaborati singoli con la convenzione:
         Classe_NomeVerifica_testXX_alunno.pdf
@@ -156,7 +156,7 @@ def create_frame_export(root, global_config):
         verifica = _get_verifica_name_clean()
         classe = _get_class_name_clean()
         if not os.path.isdir(pdf_dir) or not verifica:
-            return
+            return generated_paths or []
 
         associations = global_config.get("student_associations", {})
 
@@ -165,6 +165,9 @@ def create_frame_export(root, global_config):
         except Exception:
             names = []
 
+        if generated_paths is not None:
+            names = [os.path.basename(path) for path in generated_paths]
+        renamed = []
         i = 0
         while i < len(names):
             nm = names[i]
@@ -188,6 +191,7 @@ def create_frame_export(root, global_config):
             parts = [part for part in (classe, verifica, test_folder, student) if part]
             new_name = "_".join(parts) + ".pdf"
             if nm == new_name:
+                renamed.append(os.path.join(pdf_dir, nm))
                 i = i + 1
                 continue
 
@@ -198,11 +202,13 @@ def create_frame_export(root, global_config):
                 # Il PDF appena generato sostituisce la precedente versione
                 # dello stesso elaborato, senza creare duplicati nel merge.
                 os.replace(old_path, new_path)
-            except Exception:
-                # se il rename fallisce, proseguo senza interrompere il flusso
-                pass
+                renamed.append(new_path)
+            except Exception as exc:
+                log_text.insert("end", "Errore rinomina: " + str(exc) + "\n")
+                renamed.append(old_path)
 
             i = i + 1
+        return renamed
 
     def _open_dir(path):
         if not path:
@@ -249,21 +255,21 @@ def create_frame_export(root, global_config):
             messagebox.showwarning("Attenzione", "Seleziona prima una directory di lavoro (Preparazione/Correzione).")
             return
 
-        log_text.insert("end", "Verifica dei file mix prima della creazione PDF...\n")
-        business_logic.create_missing_mix_files(
-            base_dir,
-            global_config["file_extension"].get(),
-            global_config["intro_text"].get(),
-            log_text,
-        )
-        business_logic.create_individual_pdfs(
+        generate_current_pdfs(base_dir)
+        update_file_list()
+        log_text.see("end")
+
+    def generate_current_pdfs(base_dir):
+        """Rigenera dai sorgenti con i filtri correnti, senza usare PDF obsoleti."""
+        generated = business_logic.create_filtered_pdfs(
             base_dir, log_text,
+            extensions=global_config["file_extension"].get(),
+            excluded_names=global_config["excluded_names"].get(),
             header_options=get_header_options(),
             class_name=global_config["class_name"].get(),
         )
-        _rename_individual_pdfs_with_verifica()
-        update_file_list()
-        log_text.see("end")
+        return _rename_individual_pdfs_with_verifica(generated)
+
 
     def do_megamerge():
         """
@@ -277,30 +283,10 @@ def create_frame_export(root, global_config):
             messagebox.showwarning("Attenzione", "Seleziona prima una directory di lavoro (Preparazione/Correzione).")
             return
 
-        log_text.insert("end", "Verifica dei file mix prima del MEGAmerge...\n")
-        business_logic.create_missing_mix_files(
-            base_dir,
-            global_config["file_extension"].get(),
-            global_config["intro_text"].get(),
-            log_text,
-        )
-
+        # Usa solamente i PDF appena generati, non le esportazioni precedenti.
+        generated = generate_current_pdfs(base_dir)
         pdf_dir = _get_pdf_dir()
-        if not os.path.isdir(pdf_dir):
-            messagebox.showwarning("Attenzione", "La directory 00_Pdf non esiste ancora. Crea prima i PDF multipli.")
-            return
-
-        # elenco pdf da includere (no '00*')
-        pdf_files = _list_pdfs_filtered()
-        if not pdf_files:
-            # provo a generare prima i PDF, poi riprovo
-            business_logic.create_individual_pdfs(
-                base_dir, log_text,
-                header_options=get_header_options(),
-                class_name=global_config["class_name"].get(),
-            )
-            _rename_individual_pdfs_with_verifica()
-            pdf_files = _list_pdfs_filtered()
+        pdf_files = [os.path.basename(path) for path in generated]
 
         if not pdf_files:
             messagebox.showwarning("Attenzione", "Nessun PDF individuale trovato in 00_Pdf.")
