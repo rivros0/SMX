@@ -67,6 +67,7 @@ class SMXApplication:
         self.config = {
             "remote_directory": tk.StringVar(value="W:\\"), "local_directory": tk.StringVar(),
             "file_extension": tk.StringVar(value=".cpp"),
+            "excluded_names": tk.StringVar(value=""),
             "verifica_name": tk.StringVar(), "class_name": tk.StringVar(), "intro_text": tk.StringVar(),
             "alert_threshold": tk.IntVar(value=30), "current_mode": tk.StringVar(value="Live"),
         }
@@ -420,6 +421,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
         self.config["student_associations"] = dict(manifest.get("student_associations", {}))
         self.config["domain_students"] = list(manifest.get("domain_students", []))
         self.config["file_extension"].set(manifest.get("file_extensions", ".cpp"))
+        self.config["excluded_names"].set(manifest.get("excluded_names", ""))
         self.config["alert_threshold"].set(manifest.get("alert_threshold", 30))
         self.config["intro_text"].set(manifest.get("intro_text", ""))
         project.log_event("project_opened", {})
@@ -551,6 +553,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
             # Compatibilità con i file della versione stabile.
             "selected_directory": self.config["local_directory"].get(),
             "file_extension": self.config["file_extension"].get(),
+            "excluded_names": self.config["excluded_names"].get(),
             "verifica_name": self.config["verifica_name"].get(),
             "class_name": self.config["class_name"].get(),
             "student_associations": self.config.get("student_associations", {}),
@@ -576,6 +579,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
             self.config["remote_directory"].set(data.get("remote_directory", ""))
             self.config["local_directory"].set(data.get("local_directory") or data.get("selected_directory", ""))
             self.config["file_extension"].set(data.get("file_extension", ".cpp"))
+            self.config["excluded_names"].set(data.get("excluded_names", ""))
             self.config["verifica_name"].set(data.get("verifica_name", ""))
             self.config["class_name"].set(data.get("class_name", ""))
             self.config["student_associations"] = dict(data.get("student_associations", {}))
@@ -608,6 +612,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
             domain_students=self.config.get("domain_students", []),
             remote_directory=self.config["remote_directory"].get(),
             file_extensions=self.config["file_extension"].get(),
+            excluded_names=self.config["excluded_names"].get(),
             alert_threshold=self.config["alert_threshold"].get(),
             intro_text=self.config["intro_text"].get(),
         )
@@ -636,7 +641,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
 
     def _load_state(self):
         state = self._state_data()
-        for key in ("remote_directory", "local_directory", "file_extension", "verifica_name", "class_name", "intro_text", "current_mode"):
+        for key in ("remote_directory", "local_directory", "file_extension", "excluded_names", "verifica_name", "class_name", "intro_text", "current_mode"):
             # Un vecchio stato può contenere una Dir Remota vuota: in quel caso
             # manteniamo il valore operativo predefinito W:\\.
             if key in state and (key != "remote_directory" or str(state[key]).strip()):
@@ -647,7 +652,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
         # coordinarsi; soltanto questi valori Tk semplici sono impostazioni
         # persistenti dell'applicazione.
         persistent_keys = (
-            "remote_directory", "local_directory", "file_extension",
+            "remote_directory", "local_directory", "file_extension", "excluded_names",
             "verifica_name", "class_name", "intro_text", "alert_threshold", "current_mode",
         )
         state = {key: self.config[key].get() for key in persistent_keys}
