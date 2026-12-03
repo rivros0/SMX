@@ -1097,6 +1097,40 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
 # =============================================================================
 
 
+def append_duplex_student(writer, reader, student_name, report_text):
+    """Accoda un elaborato completo, garantendo l'inizio su pagina dispari."""
+    pages = list(reader.pages)
+    if not pages:
+        raise ValueError("Elaborato senza pagine: " + student_name)
+
+    # La parità è calcolata sul documento complessivo, non sui numeri
+    # stampati nelle pagine originali dei singoli file.
+    if len(writer.pages) % 2 != 0:
+        previous = writer.pages[-1]
+        writer.add_blank_page(width=previous.mediabox.width,
+                              height=previous.mediabox.height)
+
+    start_page = len(writer.pages) + 1
+    for page in pages:
+        writer.add_page(page)
+
+    end_page = len(writer.pages)
+    if end_page % 2 != 0:
+        last_page = pages[-1]
+        writer.add_blank_page(width=last_page.mediabox.width,
+                              height=last_page.mediabox.height)
+        report_text.insert("end", student_name + ": pagina bianca aggiunta "
+                           + str(end_page + 1) + ".\n")
+
+    if start_page % 2 != 1 or len(writer.pages) % 2 != 0:
+        raise RuntimeError("Errore di parità nell'elaborato " + student_name)
+
+    report_text.insert("end", student_name + ": pagine "
+                       + str(start_page) + "-" + str(end_page)
+                       + " (" + str(len(pages)) + " pagine originali).\n")
+    return start_page, end_page
+
+
 def merge_all_files(base_directory, report_text,  verifica_name=None):
     """
     Esegue il merge di tutti i PDF presenti in 00_Pdf in un unico file:
@@ -1137,7 +1171,7 @@ def merge_all_files(base_directory, report_text,  verifica_name=None):
         pdf_name = pdf_files[i]
         i = i + 1
 
-        if pdf_name.startswith("00"):
+        if pdf_name.startswith("00") or pdf_name.startswith("MEGAmerge_"):
             continue
 
         if not pdf_name.lower().endswith(".pdf"):
@@ -1158,16 +1192,11 @@ def merge_all_files(base_directory, report_text,  verifica_name=None):
             report_text.see("end")
             continue
 
-        num_pages = len(reader.pages)
-        j = 0
-        while j < num_pages:
-            page = reader.pages[j]
-            writer.add_page(page)
-            j = j + 1
-
-        if num_pages % 2 != 0:
-            blank_page = writer.add_blank_page()
-            blank_page.mediabox.upper_right = (A4[0], A4[1])
+        try:
+            append_duplex_student(writer, reader, pdf_name, report_text)
+        except Exception as exc:
+            report_text.insert("end", "MEGAmerge interrotto: " + str(exc) + "\n")
+            return
 
     if verifica_name is None or str(verifica_name).strip() == "":
         final_pdf_name = "00_MEGAmerged_output_final.pdf"
