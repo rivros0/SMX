@@ -306,25 +306,14 @@ def create_frame_export(root, global_config):
             try:
                 reader = PdfReader(path)
             except Exception as exc:
-                log_text.insert("end", "Errore lettura PDF '" + name + "': " + str(exc) + "\n")
-                idx = idx + 1
-                continue
+                messagebox.showerror("Errore MEGAmerge", name + ": " + str(exc))
+                return
 
-            num_pages = len(reader.pages)
-            p = 0
-            while p < num_pages:
-                writer.add_page(reader.pages[p])
-                p = p + 1
-
-            if num_pages % 2 == 1 and num_pages > 0:
-                # aggiunge una pagina bianca con dimensioni della prima pagina
-                first_page = reader.pages[0]
-                width = first_page.mediabox.width
-                height = first_page.mediabox.height
-                writer.add_blank_page(width=width, height=height)
-                log_text.insert("end", name + ": " + str(num_pages) + " pagine -> aggiunta 1 pagina bianca (totale blocco: " + str(num_pages + 1) + ").\n")
-            else:
-                log_text.insert("end", name + ": " + str(num_pages) + " pagine (già pari).\n")
+            try:
+                business_logic.append_duplex_student(writer, reader, name, log_text)
+            except Exception as exc:
+                messagebox.showerror("Errore MEGAmerge", str(exc))
+                return
 
             idx = idx + 1
 
@@ -340,8 +329,15 @@ def create_frame_export(root, global_config):
 
         final_path = os.path.join(pdf_dir, final_name)
         try:
-            with open(final_path, "wb") as fh:
+            temporary_path = final_path + ".tmp"
+            with open(temporary_path, "wb") as fh:
                 writer.write(fh)
+            # Controllo anche il PDF effettivamente serializzato prima di pubblicarlo.
+            verified = PdfReader(temporary_path)
+            if len(verified.pages) != len(writer.pages) or len(verified.pages) % 2 != 0:
+                raise RuntimeError("Verifica del numero di pagine fallita.")
+            del verified
+            os.replace(temporary_path, final_path)
             log_text.insert("end", "MEGAmerge completato.\nFile PDF finale creato in 00_Pdf:\n" + final_path + "\n")
         except Exception as exc:
             messagebox.showerror("Errore", "Errore durante la scrittura del PDF finale:\n" + str(exc))
