@@ -296,7 +296,7 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
                 axes.clear()
                 axes.text(
                     0.5, 0.5,
-                    "Impossibile visualizzare il grafo.\\n" + log_info,
+                    "Impossibile visualizzare il grafo.\n" + log_info,
                     transform=axes.transAxes,
                     ha="center", va="center", fontsize=11, color="#b91c1c",
                 )
