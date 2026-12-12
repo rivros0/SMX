@@ -558,7 +558,10 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
         ).pack(side="right")
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
         path_entry.focus_set()
-        dialog.bind("<Return>", lambda _event: apply_new_directory())
+        def on_enter(_event):
+            apply_new_directory()
+
+        dialog.bind("<Return>", on_enter)
 
     def choose_local_directory(self):
         directory = filedialog.askdirectory(
