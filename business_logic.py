@@ -341,6 +341,58 @@ def _add_header_to_page(page, header_text):
         pass
 
 
+def _add_page_label(page, text, at_footer=False):
+    """
+    Scrive un numero di pagina senza alterare il contenuto originale.
+
+    L'etichetta della singola prova è in alto a destra, sulla stessa
+    altezza della seconda riga (Cartella/Data); quella del MegaMerge
+    è centrata nel piè di pagina. Entrambe rispettano il formato pagina.
+    """
+    if page is None or not str(text).strip():
+        return
+
+    width = float(page.mediabox.width)
+    height = float(page.mediabox.height)
+    buffer_stream = io.BytesIO()
+    overlay = canvas.Canvas(buffer_stream, pagesize=(width, height))
+    overlay.setFont("Helvetica", 9)
+
+    if at_footer:
+        overlay.drawCentredString(width / 2.0, 23.0, str(text))
+    else:
+        overlay.drawRightString(width - 35.0, height - 46.0, str(text))
+
+    overlay.save()
+    buffer_stream.seek(0)
+    # La creazione delle numerazioni non deve fallire silenziosamente:
+    # in caso di un PDF corrotto il chiamante gestisce l'eccezione.
+    reader = PdfReader(buffer_stream)
+    page.merge_page(reader.pages[0])
+
+
+def add_student_page_numbers(writer):
+    """
+    Numera tutte le pagine REALI consegnate dal singolo studente.
+
+    Il totale viene calcolato dopo avere unito sorgenti testuali e PDF
+    originali e prima di aggiungere pagine bianche per il fronte/retro.
+    """
+    total = len(writer.pages)
+    for position, page in enumerate(writer.pages, start=1):
+        _add_page_label(page, "{} di {}".format(position, total))
+
+
+def add_document_page_numbers(writer):
+    """
+    Numera fisicamente tutto il MegaMerge, incluse le eventuali pagine
+    bianche aggiunte per garantire la stampa fronte/retro.
+    """
+    total = len(writer.pages)
+    for position, page in enumerate(writer.pages, start=1):
+        _add_page_label(page, "{} di {}".format(position, total), at_footer=True)
+
+
 # =============================================================================
 #  CREAZIONE FILE MIX
 # =============================================================================
@@ -712,6 +764,8 @@ def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names
                 _append_source_pages(writer, text_blocks, style, header)
             if len(writer.pages) == 0:
                 continue
+            if header_options and header_options.get("student_pages", False):
+                add_student_page_numbers(writer)
             with open(temporary, "wb") as stream:
                 writer.write(stream)
             os.replace(temporary, target)
