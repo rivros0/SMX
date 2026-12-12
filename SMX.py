@@ -513,9 +513,9 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
             if not os.path.isdir(new_directory):
                 accepted = messagebox.askyesno(
                     "Directory non raggiungibile",
-                    "Il percorso indicato non è attualmente accessibile:\\n"
+                    "Il percorso indicato non è attualmente accessibile:\n"
                     + new_directory
-                    + "\\n\\nVuoi salvarlo comunque? "
+                    + "\n\nVuoi salvarlo comunque? "
                     "Potrai utilizzarlo quando il server sarà disponibile.",
                     parent=dialog,
                 )
@@ -537,7 +537,7 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
             except (OSError, ValueError) as error:
                 messagebox.showerror(
                     "Modifica Dir Remota",
-                    "Impossibile aggiornare il progetto:\\n" + str(error),
+                    "Impossibile aggiornare il progetto:\n" + str(error),
                     parent=dialog,
                 )
                 return
