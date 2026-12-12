@@ -8,6 +8,8 @@ Non accede ai file degli studenti e non modifica alcun elaborato.
 
 import math
 import logging
+import traceback
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
@@ -165,7 +167,7 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
     visible_edges = []
     current_positions = {}
 
-    def redraw():
+    def _render_graph():
         nonlocal visible_edges, current_positions
         axes.clear()
         visible_edges = []
@@ -264,6 +266,43 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
             text="{} collegamenti | {} gruppi".format(len(visible_edges), group_count)
         )
         canvas.draw_idle()
+
+    def redraw():
+        """
+        Non lascia mai una scheda completamente bianca senza diagnostica.
+        Le eccezioni GUI erano invisibili nei pacchetti --windowed.
+        """
+        try:
+            _render_graph()
+        except Exception as error:
+            diagnostic = traceback.format_exc()
+            logging.exception("Errore di rendering nel grafo SMX")
+            log_path = Path.home() / ".smx" / "similarity_graph.log"
+            log_info = "Impossibile scrivere il log."
+            try:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(diagnostic, encoding="utf-8")
+                log_info = "Diagnostica: " + str(log_path)
+            except OSError:
+                pass
+
+            # Il messaggio viene mostrato anche se Matplotlib non riesce
+            # più a disegnare: la barra di controllo è un widget Tk separato.
+            info_label.configure(
+                text="ERRORE GRAFO: " + str(error),
+                fg="#b91c1c",
+            )
+            try:
+                axes.clear()
+                axes.text(
+                    0.5, 0.5,
+                    "Impossibile visualizzare il grafo.\\n" + log_info,
+                    transform=axes.transAxes,
+                    ha="center", va="center", fontsize=11, color="#b91c1c",
+                )
+                canvas.draw_idle()
+            except Exception:
+                logging.exception("Anche il rendering diagnostico è fallito")
 
     def on_graph_click(event):
         """Il click su un arco apre lo stesso dettaglio della matrice."""
