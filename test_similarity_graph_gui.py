@@ -1,11 +1,14 @@
 """Test reale TkAgg della scheda Grafo, eseguibile in Xvfb su Linux."""
 
+import os
+import tempfile
 import tkinter as tk
 from tkinter import ttk
 import unittest
 
 import numpy as np
 from similarity_graph import create_similarity_graph
+from similarity import plot_similarity_matrix
 
 
 class GraphTkIntegrationTests(unittest.TestCase):
@@ -58,6 +61,51 @@ class GraphTkIntegrationTests(unittest.TestCase):
             any(text.get_text() == "test01 — Rossi" for text in axes.texts)
         )
         self.assertEqual(axes.axison, False)
+
+    def test_graph_is_created_after_notebook_tab_selection(self):
+        """
+        Test di integrazione completo: matrice prima, grafo dopo.
+        Riproduce il flusso reale dell'utente nella finestra Correzione.
+        """
+        with tempfile.TemporaryDirectory() as working:
+            mix_directory = os.path.join(working, "00_MixOutput")
+            os.makedirs(mix_directory)
+            for index in range(1, 11):
+                filename = "test{:02d}_mix.txt".format(index)
+                filepath = os.path.join(mix_directory, filename)
+                with open(filepath, "w", encoding="utf-8") as output:
+                    output.write("print('hello world')\\n" * 4)
+                    output.write("# student {:02d}\\n".format(index))
+
+            files, matrix = plot_similarity_matrix(mix_directory)
+            self.assertEqual(len(files), 10)
+            self.assertEqual(matrix.shape, (10, 10))
+
+            analysis_window = None
+            for widget in self.root.winfo_children():
+                if isinstance(widget, tk.Toplevel):
+                    analysis_window = widget
+
+            self.assertIsNotNone(analysis_window)
+            notebook = None
+            for widget in analysis_window.winfo_children():
+                if isinstance(widget, ttk.Notebook):
+                    notebook = widget
+            self.assertIsNotNone(notebook)
+            self.assertEqual(len(notebook.tabs()), 2)
+
+            graph_tab = notebook.nametowidget(notebook.tabs()[1])
+            self.assertFalse(hasattr(graph_tab, "smx_graph_figure"))
+
+            notebook.select(graph_tab)
+            for _step in range(5):
+                self.root.update_idletasks()
+                self.root.update()
+
+            self.assertTrue(hasattr(graph_tab, "smx_graph_figure"))
+            axes = graph_tab.smx_graph_figure.axes[0]
+            self.assertEqual(len(axes.collections), 10)
+            self.assertFalse(axes.axison)
 
     def test_graph_remains_visible_with_no_edges(self):
         matrix = np.array([[100, 10], [10, 100]], dtype=float)
