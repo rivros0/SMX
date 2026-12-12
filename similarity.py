@@ -370,6 +370,8 @@ def plot_similarity_matrix(output_directory, report_text=None):
             graph_state["figure"] = create_similarity_graph(
                 graph_tab, files, similarity_matrix, labels, open_pair
             )
+            # Consente un controllo diretto del rendering nei test GUI.
+            graph_tab.smx_graph_figure = graph_state["figure"]
 
         graph = graph_state["figure"]
         if hasattr(graph, "smx_refresh"):
