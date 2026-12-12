@@ -355,21 +355,38 @@ def plot_similarity_matrix(output_directory, report_text=None):
     heatmap_canvas.draw()
     heatmap_canvas.get_tk_widget().pack(fill="both", expand=True)
 
-    # Il grafo riceve ESATTAMENTE la matrice già calcolata per la heatmap.
-    graph_figure = create_similarity_graph(
-        graph_tab, files, similarity_matrix, labels, open_pair
-    )
+    # La scheda non visibile non deve inizializzare Matplotlib: su alcuni
+    # window manager Tk il canvas nascosto rimane con gli assi predefiniti.
+    # Il grafo condivide la stessa matrice, ma nasce alla prima apertura.
+    graph_state = {"figure": None}
+
+    def show_graph_when_ready():
+        if not graph_tab.winfo_exists():
+            return
+        if notebook.select() != str(graph_tab):
+            return
+
+        if graph_state["figure"] is None:
+            graph_state["figure"] = create_similarity_graph(
+                graph_tab, files, similarity_matrix, labels, open_pair
+            )
+
+        graph = graph_state["figure"]
+        if hasattr(graph, "smx_refresh"):
+            graph.smx_refresh()
 
     def on_analysis_tab_changed(_event):
-        """Ridisegna il grafo quando la sua scheda diventa realmente visibile."""
+        """Esegue il rendering quando Tk ha già reso visibile la scheda."""
         if notebook.select() == str(graph_tab):
-            window.after(50, graph_figure.smx_refresh)
+            window.after_idle(show_graph_when_ready)
 
     notebook.bind("<<NotebookTabChanged>>", on_analysis_tab_changed)
 
     def close_analysis_window():
         figure.clear()
-        graph_figure.clear()
+        graph = graph_state["figure"]
+        if graph is not None:
+            graph.clear()
         window.destroy()
 
     window.protocol("WM_DELETE_WINDOW", close_analysis_window)
