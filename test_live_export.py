@@ -7,6 +7,7 @@ import threading
 import unittest
 
 import business_logic
+from PyPDF2 import PdfWriter
 from project_manager import VerificationProject
 from session_manager import SessionManager
 from utils import scan_remote_directory, scan_test_folder
@@ -33,6 +34,45 @@ class ExportHeaderTests(unittest.TestCase):
         self.assertIn("Alunno: studente@example.edu", result)
         self.assertIn("Cartella di test: test01", result)
         self.assertRegex(result, r"Data: \d{2}/\d{2}/\d{4}")
+
+    def test_header_uses_exactly_two_rows_in_correct_order(self):
+        header = business_logic.build_export_header(str(self.base), "test01")
+        rows = header.splitlines()
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0].startswith("Classe: 4ASA"))
+        self.assertIn("Alunno: studente@example.edu", rows[0])
+        self.assertNotIn("Cartella di test:", rows[0])
+        self.assertTrue(rows[1].startswith("Cartella di test: test01"))
+        self.assertRegex(rows[1], r"Data: \d{2}/\d{2}/\d{4}")
+
+    def test_header_is_merged_into_pdf_with_both_lines(self):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595, height=842)
+        header = business_logic.build_export_header(str(self.base), "test01")
+        business_logic._add_header_to_page(page, header)
+        text = page.extract_text()
+        self.assertIn("Classe: 4ASA", text)
+        self.assertIn("Alunno: studente@example.edu", text)
+        self.assertIn("Cartella di test: test01", text)
+        self.assertIn("Data:", text)
+        self.assertLess(
+            text.index("Classe:"),
+            text.index("Cartella di test:"),
+        )
+
+    def test_long_student_email_fits_even_on_narrow_page(self):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=330, height=650)
+        header = (
+            "Classe: 4AI    |    Alunno: "
+            + "cognome.nomeconindirizzomoltoesteso" * 4
+            + "@example.edu.it\n"
+            + "Cartella di test: test01    |    Data: 12/12/2026"
+        )
+        business_logic._add_header_to_page(page, header)
+        pdf_content = page.get_contents().get_data()
+        self.assertIn(b"Tz", pdf_content)
+        self.assertIn("Cartella di test", page.extract_text())
 
     def test_each_field_is_independent(self):
         options = {

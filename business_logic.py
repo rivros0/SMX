@@ -42,10 +42,13 @@ def student_header(base_directory, folder_name):
 
 def build_export_header(base_directory, folder_name, header_options=None, class_name=""):
     """
-    Crea l'intestazione selettiva senza influenzare il nome del PDF.
+    Crea un'intestazione su due righe, rispettando le opzioni Export.
 
-    L'ordine di visualizzazione è fisso: Classe, Alunno, Cartella, Data.
-    Se le opzioni non sono state passate, tutte sono abilitate di default.
+    Riga 1: Classe | Alunno
+    Riga 2: Cartella di test | Data (gg/mm/aaaa)
+
+    Ogni elemento resta facoltativo. Se una riga non contiene elementi
+    selezionati, viene omessa senza aggiungere spazi vuoti al PDF.
     """
     options = {
         "class": True, "student": True, "folder": True, "date": True
@@ -55,7 +58,6 @@ def build_export_header(base_directory, folder_name, header_options=None, class_
             if key in header_options:
                 options[key] = bool(header_options[key])
 
-    result = []
     actual_class = str(class_name).strip()
     if not actual_class:
         try:
@@ -69,17 +71,27 @@ def build_export_header(base_directory, folder_name, header_options=None, class_
     associations = _student_associations(base_directory)
     test_folder = _test_key_from_folder(folder_name)
 
+    first_row = []
+    second_row = []
+
     if options["class"]:
-        result.append("Classe: " + (actual_class or "—"))
+        first_row.append("Classe: " + (actual_class or "—"))
     if options["student"]:
         student = str(associations.get(test_folder, "")).strip()
-        result.append("Alunno: " + (student or "—"))
-    if options["folder"]:
-        result.append("Cartella di test: " + test_folder)
-    if options["date"]:
-        result.append("Data: " + datetime.now().strftime("%d/%m/%Y"))
+        first_row.append("Alunno: " + (student or "—"))
 
-    return "    |    ".join(result)
+    if options["folder"]:
+        second_row.append("Cartella di test: " + test_folder)
+    if options["date"]:
+        second_row.append("Data: " + datetime.now().strftime("%d/%m/%Y"))
+
+    rows = []
+    if first_row:
+        rows.append("    |    ".join(first_row))
+    if second_row:
+        rows.append("    |    ".join(second_row))
+
+    return "\n".join(rows)
 
 
 # =============================================================================
@@ -257,14 +269,20 @@ def estrai_contenuto_per_pdf_da_mix(mix_text, folder_name=""):
 
 def _add_header_to_page(page, header_text):
     """
-    Aggiunge un'intestazione testuale (header_text) nella parte alta
-    della pagina PDF passata come argomento, SENZA aggiungere nuove pagine.
+    Aggiunge l'intestazione nell'area superiore di ogni pagina PDF.
 
-    Utilizza un overlay generato con reportlab e lo fonde con la pagina
-    originale tramite PyPDF2.
+    Il testo viene disposto su un massimo di due righe:
+      1. Classe e Alunno
+      2. Cartella di test e Data
+
+    La larghezza è misurata realmente con ReportLab. Se necessario, il
+    carattere viene ridotto e poi compresso orizzontalmente: non tronchiamo
+    mai l'indirizzo dell'alunno e non disegniamo fuori dai margini.
     """
-    if page is None:
+    if page is None or not str(header_text).strip():
         return
+
+    from reportlab.pdfbase.pdfmetrics import stringWidth
 
     try:
         media_box = page.mediabox
@@ -274,50 +292,52 @@ def _add_header_to_page(page, header_text):
         width = A4[0]
         height = A4[1]
 
+    margin_x = 35.0
+    right_margin = 35.0
+    available_width = max(25.0, width - margin_x - right_margin)
+    font_name = "Helvetica-Bold"
+    preferred_size = 9.0
+    minimum_size = 7.0
+    line_spacing = 15.0
+    baseline_y = height - 31.0
+
+    rows = [row.strip() for row in str(header_text).splitlines() if row.strip()]
+    if not rows:
+        return
+
     buffer_stream = io.BytesIO()
-    c = canvas.Canvas(buffer_stream, pagesize=(width, height))
+    overlay = canvas.Canvas(buffer_stream, pagesize=(width, height))
 
-    try:
-        c.setFont("Helvetica-Bold", 12)
-    except Exception:
-        c.setFont("Helvetica", 12)
+    for row_index, row_text in enumerate(rows):
+        font_size = preferred_size
+        text_width = stringWidth(row_text, font_name, font_size)
 
-    margin_x = 40.0
-    margin_y = height - 30.0
+        # Dimensione del carattere limitata per mantenere la leggibilità.
+        while text_width > available_width and font_size > minimum_size:
+            font_size = max(minimum_size, font_size - 0.25)
+            text_width = stringWidth(row_text, font_name, font_size)
 
-    # Mantiene tutte le informazioni anche quando l'intestazione è lunga:
-    # le sezioni vengono distribuite in righe anziché tagliate.
-    from reportlab.pdfbase.pdfmetrics import stringWidth
-    text_sections = str(header_text).split("    |    ")
-    available_width = max(80.0, width - 2 * margin_x)
-    font_name = "Helvetica"
-    font_size = 8.0
-    lines = []
-    current_line = ""
-    for section in text_sections:
-        candidate = section
-        if current_line:
-            candidate = current_line + "    |    " + section
-        if current_line and stringWidth(candidate, font_name, font_size) > available_width:
-            lines.append(current_line)
-            current_line = section
-        else:
-            current_line = candidate
-    if current_line:
-        lines.append(current_line)
+        text_object = overlay.beginText()
+        text_object.setTextOrigin(margin_x, baseline_y - row_index * line_spacing)
+        text_object.setFont(font_name, font_size)
 
-    c.setFont(font_name, font_size)
-    for line_index, line_text in enumerate(lines):
-        c.drawString(margin_x, margin_y - line_index * 11.0, line_text)
+        # Per pagine strette o indirizzi molto lunghi, preserviamo il testo
+        # completo riducendo esclusivamente la scala orizzontale.
+        if text_width > available_width:
+            text_object.setHorizScale(100.0 * available_width / text_width)
 
-    c.save()
+        text_object.textOut(row_text)
+        overlay.drawText(text_object)
+
+    overlay.save()
     buffer_stream.seek(0)
 
     try:
         overlay_reader = PdfReader(buffer_stream)
-        overlay_page = overlay_reader.pages[0]
-        page.merge_page(overlay_page)
+        page.merge_page(overlay_reader.pages[0])
     except Exception:
+        # Come nella funzione originale, l'eventuale overlay non deve
+        # bloccare la creazione dei PDF contenenti gli elaborati.
         pass
 
 
@@ -637,49 +657,6 @@ def create_missing_mix_files(base_directory, extensions_text, prompt_string, rep
         )
     return created
 
-def _add_header_to_page(page, header_text):
-    """
-    Aggiunge un'intestazione testuale (header_text) in alto alla pagina PDF
-    passata come argomento, SENZA aggiungere nuove pagine.
-
-    Usa un overlay generato con reportlab e lo fonde con la pagina
-    originale tramite PyPDF2.
-    """
-    if page is None:
-        return
-
-    try:
-        media_box = page.mediabox
-        width = float(media_box.width)
-        height = float(media_box.height)
-    except Exception:
-        width = A4[0]
-        height = A4[1]
-
-    buffer_stream = io.BytesIO()
-    c = canvas.Canvas(buffer_stream, pagesize=(width, height))
-
-    try:
-        c.setFont("Helvetica-Bold", 12)
-    except Exception:
-        c.setFont("Helvetica", 12)
-
-    margin_x = 40.0
-    margin_y = height - 30.0
-
-    testo = str(header_text)
-    c.drawString(margin_x, margin_y, testo)
-
-    c.save()
-    buffer_stream.seek(0)
-
-    try:
-        overlay_reader = PdfReader(buffer_stream)
-        overlay_page = overlay_reader.pages[0]
-        page.merge_page(overlay_page)
-    except Exception:
-        # Se qualcosa va storto nel merge, non blocchiamo l'esecuzione
-        pass
 
 
 # =============================================================================
@@ -952,7 +929,7 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             story = [Preformatted(wrapped, monospace_style)]
             doc.build(story)
             # Anche i PDF creati dal testo mix ricevono un'intestazione
-            # costante su ogni pagina: cartella test + email completa.
+            # costante su ogni pagina, su due righe e adattata ai margini.
             header = build_export_header(base_dir, base_name, header_options, class_name)
             reader = PdfReader(pdf_path)
             writer = PdfWriter()
