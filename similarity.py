@@ -19,13 +19,29 @@ def _student_associations_for_output(output_directory):
 
 
 def _student_label_for_mix_file(path, associations=None):
+    """
+    Etichetta breve per heatmap e grafo: testXX — Cognome.
+
+    Le associazioni possono contenere indirizzi email scolastici nella forma
+    cognome.nome@dominio. Il confronto non modifica le associazioni originali.
+    """
     folder = os.path.basename(path)
     if folder.endswith("_mix.txt"):
         folder = folder[:-len("_mix.txt")]
     match = re.search(r"(?:^|__)test(0[1-9]|[12][0-9]|30)$", folder, re.IGNORECASE)
     test_key = "test" + match.group(1) if match else folder
-    student = (associations or {}).get(test_key, "")
-    return folder + (" — " + str(student) if student else "")
+
+    student = str((associations or {}).get(test_key, "")).strip()
+    if not student:
+        return test_key
+
+    # Nei profili scolastici il cognome precede il nome e il dominio email.
+    # Per un'associazione senza email conserviamo il primo termine disponibile.
+    before_at = student.split("@", 1)[0].strip()
+    surname = re.split(r"[.\\s_]+", before_at, maxsplit=1)[0].strip()
+    if not surname:
+        return test_key
+    return test_key + " — " + surname.capitalize()
 
 
 def _resolve_directory_source(directory_source) -> str:
@@ -326,6 +342,13 @@ def plot_similarity_matrix(output_directory, report_text=None):
     graph_figure = create_similarity_graph(
         graph_tab, files, similarity_matrix, labels, open_pair
     )
+
+    def on_analysis_tab_changed(_event):
+        """Ridisegna il grafo quando la sua scheda diventa realmente visibile."""
+        if notebook.select() == str(graph_tab):
+            window.after(50, graph_figure.smx_refresh)
+
+    notebook.bind("<<NotebookTabChanged>>", on_analysis_tab_changed)
 
     def close_analysis_window():
         figure.clear()
