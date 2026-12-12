@@ -136,7 +136,7 @@ def student_surname_for_display(association):
         return "—"
 
     local_part = value.split("@", 1)[0].strip()
-    tokens = re.split(r"[.\\s_]+", local_part, maxsplit=1)
+    tokens = re.split(r"[.\s_]+", local_part, maxsplit=1)
     surname = tokens[0].strip()
     if not surname:
         return "—"
