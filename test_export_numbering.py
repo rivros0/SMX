@@ -79,19 +79,7 @@ class PdfNumberingTests(unittest.TestCase):
         self.assertGreaterEqual(total, 3)
 
         for index, page in enumerate(reader.pages, start=1):
-            try:
-                text = page.extract_text()
-            except Exception:
-                resources = page.get("/Resources", {})
-                fonts = resources.get("/Font", {}) if resources else {}
-                print("DEBUG pagina:", index, "risorse font:", str(fonts)[:1300])
-                for name, font in fonts.items():
-                    try:
-                        actual = font.get_object()
-                        print("DEBUG font:", name, "tipo:", type(actual), "keys:", list(actual.keys()))
-                    except Exception as error:
-                        print("DEBUG font dereference error:", str(error))
-                raise
+            text = page.extract_text()
             self.assertIn("Pagina prova: {} di {}".format(index, total), text)
             self.assertIn("Classe: 4AI", text)
             self.assertIn("Cartella di test: test01", text)
@@ -124,7 +112,7 @@ class PdfNumberingTests(unittest.TestCase):
         for index in range(4):
             writer.add_blank_page(width=595, height=842)
 
-        business_logic.add_document_page_numbers(writer)
+        writer = business_logic.add_document_page_numbers(writer)
         for index, page in enumerate(writer.pages, start=1):
             self.assertIn(
                 "Pagina {} di 4".format(index), page.extract_text()
