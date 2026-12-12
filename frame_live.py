@@ -460,11 +460,14 @@ def create_frame_live(root, global_config):
             return
 
         scan_state["failed_folders"].add(folder_name)
+        display_name = folder_name
+        if folder_name == "__discovery__":
+            display_name = "elenco cartelle remote"
         abandon_current_folder(
             "⚠️ Timeout monitoraggio: {} supera {} s. "
             "Monitoraggio sospeso; Scan manuale nuovamente disponibile. "
-            "La cartella sarà temporaneamente saltata.".format(
-                folder_name, FOLDER_WATCHDOG_SECONDS
+            "La richiesta in corso sarà temporaneamente saltata.".format(
+                display_name, FOLDER_WATCHDOG_SECONDS
             )
         )
 
@@ -621,7 +624,7 @@ def create_frame_live(root, global_config):
 
     def poll_scan_events():
         """Applica gli esiti alla GUI solo nel thread principale Tkinter."""
-        nonlocal scan_poll_job, auto_job_id
+        nonlocal scan_poll_job, auto_job_id, last_results
         try:
             while True:
                 token, status, first, second = scan_events.get_nowait()
@@ -631,6 +634,39 @@ def create_frame_live(root, global_config):
                 set_scanning_card(None)
                 scan_state["worker"] = None
                 scan_state["cancel_event"] = None
+
+                if status == "discovered":
+                    folders = first
+                    scan_state["folders"] = folders
+                    if not folders:
+                        lbl_esito.configure(
+                            text="Nessuna cartella test trovata.", fg="orange"
+                        )
+                        finish_scan()
+                        continue
+
+                    # Costruisce card e intestazioni soltanto nel thread Tk.
+                    associations = global_config.get("student_associations", {})
+                    placeholder_results = []
+                    for name, _folder in folders:
+                        if associations.get(name):
+                            placeholder_results.append(
+                                (name, 0, 0, [], "-", "-")
+                            )
+                    if sorted(cards) != sorted(result[0] for result in placeholder_results):
+                        last_results = placeholder_results
+                        render_dashboard(last_results)
+
+                    scan_state["current"] = None
+                    start_next_folder()
+                    continue
+
+                if status == "discovery_error":
+                    abandon_current_folder(
+                        "⚠️ Impossibile elencare la directory remota: "
+                        + str(first)
+                    )
+                    continue
 
                 if status == "success":
                     result = first
@@ -668,7 +704,7 @@ def create_frame_live(root, global_config):
         Avvia un giro non concorrente: test01, pausa, test02, pausa, ...
         La scansione manuale utilizza lo stesso percorso e la stessa pausa.
         """
-        nonlocal auto_job_id, session_manager, last_results
+        nonlocal auto_job_id, session_manager, last_results, scan_watchdog_job
         cancel_scan_timer()
         if is_finalized or scan_state["active"]:
             return
@@ -687,8 +723,8 @@ def create_frame_live(root, global_config):
             return
 
         remote_path = global_config["remote_directory"].get().strip()
-        if not remote_path or not os.path.isdir(remote_path):
-            lbl_esito.config(text="⚠️ Directory remota non valida.", fg="red")
+        if not remote_path:
+            lbl_esito.config(text="⚠️ Directory remota non impostata.", fg="red")
             schedule_automatic_scan()
             return
 
@@ -708,25 +744,13 @@ def create_frame_live(root, global_config):
         except (TypeError, ValueError):
             pass
 
-        # Scoperta una tantum dei nomi cartella per questo giro.
-        try:
-            folders = list(data_handler._iter_test_folders(remote_path))
-        except OSError as error:
-            log_to_ui("Impossibile elencare cartelle remote: " + str(error))
-            schedule_automatic_scan()
-            return
-
-        if not folders:
-            lbl_esito.configure(text="Nessuna cartella test trovata.", fg="orange")
-            schedule_automatic_scan()
-            return
-
         scan_state["active"] = True
         scan_state["token"] += 1
         scan_state["index"] = 0
         scan_state["errors"] = 0
-        scan_state["folders"] = folders
+        scan_state["folders"] = []
         scan_state["results"] = {}
+        scan_state["current"] = "__discovery__"
         scan_state["baseline"] = session_manager._baseline_pending
         scan_state["manager"] = session_manager
         scan_state["automatic"] = monitoring_active
@@ -736,19 +760,35 @@ def create_frame_live(root, global_config):
         btn_collect.configure(state="disabled")
         btn_finalize.configure(state="disabled")
 
-        # Le card sono visibili ANCHE durante il primo giro, prima del dato.
-        associations = global_config.get("student_associations", {})
-        placeholder_results = []
-        for name, _folder in folders:
-            if associations.get(name):
-                placeholder_results.append(
-                    (name, 0, 0, [], "-", "-")
-                )
-        if sorted(cards) != sorted(result[0] for result in placeholder_results):
-            last_results = placeholder_results
-            render_dashboard(last_results)
+        token = scan_state["token"]
+        cancellation = threading.Event()
+        scan_state["cancel_event"] = cancellation
+        scan_state["started_at"] = time.monotonic()
 
-        start_next_folder()
+        def discover_folders():
+            """
+            Anche la verifica del mount e l'elenco delle cartelle SMB devono
+            rimanere fuori dal thread grafico: possono bloccarsi senza timeout.
+            """
+            try:
+                if not os.path.isdir(remote_path):
+                    raise OSError("Directory remota non disponibile: " + remote_path)
+                folders = list(data_handler._iter_test_folders(remote_path))
+                if not cancellation.is_set():
+                    scan_events.put((token, "discovered", folders, None))
+            except Exception as error:
+                if not cancellation.is_set():
+                    scan_events.put((token, "discovery_error", str(error), None))
+
+        worker = threading.Thread(target=discover_folders, daemon=True)
+        scan_state["worker"] = worker
+        worker.start()
+        cancel_scan_watchdog()
+        scan_watchdog_job = frame.after(
+            FOLDER_WATCHDOG_SECONDS * 1000,
+            watchdog_current_folder,
+            token, "__discovery__"
+        )
 
     def clear_dashboard():
         nonlocal last_results
