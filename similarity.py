@@ -38,7 +38,7 @@ def _student_label_for_mix_file(path, associations=None):
     # Nei profili scolastici il cognome precede il nome e il dominio email.
     # Per un'associazione senza email conserviamo il primo termine disponibile.
     before_at = student.split("@", 1)[0].strip()
-    surname = re.split(r"[.\\s_]+", before_at, maxsplit=1)[0].strip()
+    surname = re.split(r"[.\s_]+", before_at, maxsplit=1)[0].strip()
     if not surname:
         return test_key
     return test_key + " — " + surname.capitalize()
