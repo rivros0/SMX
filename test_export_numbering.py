@@ -79,7 +79,13 @@ class PdfNumberingTests(unittest.TestCase):
         self.assertGreaterEqual(total, 3)
 
         for index, page in enumerate(reader.pages, start=1):
-            text = page.extract_text()
+            try:
+                text = page.extract_text()
+            except Exception:
+                resources = page.get("/Resources", {})
+                fonts = resources.get("/Font", {}) if resources else {}
+                print("DEBUG pagina:", index, "risorse font:", str(fonts)[:1300])
+                raise
             self.assertIn("Pagina prova: {} di {}".format(index, total), text)
             self.assertIn("Classe: 4AI", text)
             self.assertIn("Cartella di test: test01", text)
