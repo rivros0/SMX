@@ -331,8 +331,25 @@ def plot_similarity_matrix(output_directory, report_text=None):
     axes.set_title("Matrice di similarità tra elaborati")
     axes.set_xlabel("Elaborati")
     axes.set_ylabel("Elaborati")
-    axes.tick_params(axis="x", labelrotation=45)
-    figure.tight_layout()
+    # Seaborn colloca il centro della cella (i, j) in j+0.5, i+0.5.
+    # Esplicitiamo queste coordinate per evitare che i nomi sembrino
+    # appartenere alle colonne adiacenti, soprattutto con molti studenti.
+    tick_centers = np.arange(num_files, dtype=float) + 0.5
+    axes.set_xticks(tick_centers)
+    axes.set_yticks(tick_centers)
+    axes.set_xticklabels(
+        labels, rotation=45, ha="right", va="top",
+        rotation_mode="anchor", fontsize=9
+    )
+    axes.set_yticklabels(labels, rotation=0, ha="right", fontsize=9)
+    axes.tick_params(axis="x", pad=5, length=0)
+    axes.tick_params(axis="y", pad=7, length=0)
+
+    # Margini prevedibili su Tk: tight_layout con testo ruotato può
+    # allontanare i nomi dalla matrice o troncarli in fase di resize.
+    figure.subplots_adjust(
+        left=0.23, right=0.94, top=0.93, bottom=0.27
+    )
     heatmap_canvas = FigureCanvasTkAgg(figure, master=heatmap_tab)
     heatmap_canvas.mpl_connect("button_press_event", on_heatmap_click)
     heatmap_canvas.draw()
