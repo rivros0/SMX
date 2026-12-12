@@ -85,6 +85,12 @@ class PdfNumberingTests(unittest.TestCase):
                 resources = page.get("/Resources", {})
                 fonts = resources.get("/Font", {}) if resources else {}
                 print("DEBUG pagina:", index, "risorse font:", str(fonts)[:1300])
+                for name, font in fonts.items():
+                    try:
+                        actual = font.get_object()
+                        print("DEBUG font:", name, "tipo:", type(actual), "keys:", list(actual.keys()))
+                    except Exception as error:
+                        print("DEBUG font dereference error:", str(error))
                 raise
             self.assertIn("Pagina prova: {} di {}".format(index, total), text)
             self.assertIn("Classe: 4AI", text)
