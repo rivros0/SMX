@@ -703,4 +703,11 @@ def create_frame_live(root, global_config):
 
     global_config["refresh_live"] = aggiorna_dashboard
 
+    # Espone lo stato delle letture al menu Modifica: il percorso remoto
+    # non può essere cambiato mentre un thread elabora la vecchia cartella.
+    def is_live_scanning():
+        return bool(scan_state["active"])
+
+    global_config["is_live_scanning"] = is_live_scanning
+
     return frame
