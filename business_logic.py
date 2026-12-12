@@ -40,7 +40,8 @@ def student_header(base_directory, folder_name):
     return str(folder_name) + (" — " + str(student) if student else "")
 
 
-def build_export_header(base_directory, folder_name, header_options=None, class_name=""):
+def build_export_header(base_directory, folder_name, header_options=None,
+                        class_name="", student_page_number=None, student_page_total=None):
     """
     Crea un'intestazione su due righe, rispettando le opzioni Export.
 
@@ -84,6 +85,10 @@ def build_export_header(base_directory, folder_name, header_options=None, class_
         second_row.append("Cartella di test: " + test_folder)
     if options["date"]:
         second_row.append("Data: " + datetime.now().strftime("%d/%m/%Y"))
+    if student_page_number is not None and student_page_total is not None:
+        second_row.append(
+            "Pagina prova: {} di {}".format(student_page_number, student_page_total)
+        )
 
     rows = []
     if first_row:
@@ -339,6 +344,138 @@ def _add_header_to_page(page, header_text):
         # Come nella funzione originale, l'eventuale overlay non deve
         # bloccare la creazione dei PDF contenenti gli elaborati.
         pass
+
+
+
+def _number_source_lines(text):
+    """
+    Numera le righe logiche del singolo sorgente prima dell'impaginazione.
+
+    Ogni file riparte da 1. Le righe vuote vengono conteggiate; le righe
+    visivamente a capo per il wrapping PDF non ricevono nuovi numeri.
+    """
+    lines = _normalize_text(text).splitlines()
+    if not lines:
+        return ""
+    width = max(3, len(str(len(lines))))
+    numbered = []
+    for line_index, line_text in enumerate(lines, start=1):
+        numbered.append(
+            "{number:>{width}} | {text}".format(
+                number=line_index, width=width, text=line_text
+            )
+        )
+    return "\n".join(numbered)
+
+
+def _number_legacy_mix_sources(text):
+    """
+    Applica la numerazione anche ai mix storici, riconoscendo i separatori
+    già presenti. L'intestazione di ogni file non è una riga di codice.
+    """
+    separator = "###############################################################"
+    lines = _normalize_text(text).splitlines()
+    result = []
+    index = 0
+
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() != separator:
+            result.append(line)
+            index += 1
+            continue
+
+        # Struttura del mix: separatore, riga vuota, nome file, contenuto.
+        result.append(line)
+        index += 1
+        if index < len(lines) and not lines[index].strip():
+            result.append(lines[index])
+            index += 1
+        if index < len(lines):
+            result.append(lines[index])
+            index += 1
+
+        # Le righe vuote del separatore successivo non appartengono al
+        # sorgente. Vengono preservate senza numerazione.
+        source_lines = []
+        while index < len(lines) and lines[index].strip() != separator:
+            source_lines.append(lines[index])
+            index += 1
+        while source_lines and source_lines[-1] == "":
+            source_lines.pop()
+        numbered = _number_source_lines("\n".join(source_lines))
+        if numbered:
+            result.extend(numbered.splitlines())
+        result.append("")
+        result.append("")
+
+    return "\n".join(result)
+
+
+def _decorate_student_pages(writer, base_directory, folder_name,
+                            header_options=None, class_name=""):
+    """
+    Intesta tutte le pagine del singolo elaborato DOPO averle generate.
+
+    Questo garantisce che 'n di m' comprenda testi e PDF consegnati dal
+    medesimo alunno, ma escluda le pagine bianche aggiunte dal MegaMerge.
+    """
+    options = header_options or {}
+    show_student_number = bool(options.get("student_page", False))
+    total = len(writer.pages)
+    if total == 0:
+        return writer
+
+    # IMPORTANTE: PyPDF2 non può importare in sicurezza i font di un
+    # overlay ReportLab direttamente in una pagina già appartenente al
+    # PdfWriter finale. Cloniamo la pagina in un nuovo writer DOPO l'overlay,
+    # così i riferimenti indiretti alle risorse del font vengono risolti.
+    stamped_writer = PdfWriter()
+    for page_index, page in enumerate(writer.pages, start=1):
+        current = None
+        count = None
+        if show_student_number:
+            current = page_index
+            count = total
+        header = build_export_header(
+            base_directory, folder_name, header_options, class_name,
+            student_page_number=current, student_page_total=count
+        )
+        if header:
+            _add_header_to_page(page, header)
+        stamped_writer.add_page(page)
+    return stamped_writer
+
+
+def add_document_page_numbers(writer):
+    """
+    Numera tutte le pagine del MegaMerge, incluse le pagine bianche
+    necessarie alla stampa fronte/retro. Non modifica i PDF individuali.
+    """
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    total = len(writer.pages)
+    stamped_writer = PdfWriter()
+    for index, page in enumerate(writer.pages, start=1):
+        width = float(page.mediabox.width)
+        height = float(page.mediabox.height)
+        label = "Pagina {} di {}".format(index, total)
+        font_name = "Helvetica"
+        font_size = 8.5
+        margin = 30.0
+        baseline = 22.0
+        left = max(8.0, width - margin - stringWidth(label, font_name, font_size))
+
+        buffer = io.BytesIO()
+        overlay = canvas.Canvas(buffer, pagesize=(width, height))
+        overlay.setFont(font_name, font_size)
+        overlay.drawString(left, baseline, label)
+        overlay.save()
+        buffer.seek(0)
+        page.merge_page(PdfReader(buffer).pages[0])
+        stamped_writer.add_page(page)
+
+    return stamped_writer
 
 
 # =============================================================================
@@ -689,7 +826,6 @@ def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names
         if not paths:
             continue
         writer = PdfWriter()
-        header = build_export_header(base_dir, folder, header_options, class_name)
         target = os.path.join(output, folder + "_mix.pdf")
         temporary = target + ".tmp"
         try:
@@ -698,7 +834,7 @@ def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names
             for path in paths:
                 if path.lower().endswith(".pdf"):
                     if text_blocks:
-                        _append_source_pages(writer, text_blocks, style, header)
+                        _append_source_pages(writer, text_blocks, style, None)
                         text_blocks = []
                     reader = PdfReader(path)
                     for page in reader.pages:
@@ -706,12 +842,19 @@ def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names
                         writer.add_page(page)
                 else:
                     content = _normalize_text(read_source_text(path))
+                    if (header_options or {}).get("line_numbers", False):
+                        content = _number_source_lines(content)
                     text_blocks.append("###############################################################\n\n"
                                        + os.path.relpath(path, directory) + "\n" + content)
             if text_blocks:
-                _append_source_pages(writer, text_blocks, style, header)
+                _append_source_pages(writer, text_blocks, style, None)
             if len(writer.pages) == 0:
                 continue
+            # Applica la numerazione locale soltanto dopo aver contato
+            # tutte le pagine effettive della verifica.
+            writer = _decorate_student_pages(
+                writer, base_dir, folder, header_options, class_name
+            )
             with open(temporary, "wb") as stream:
                 writer.write(stream)
             os.replace(temporary, target)
@@ -919,6 +1062,8 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
 
         content = _normalize_text(content)
         content_for_pdf = estrai_contenuto_per_pdf_da_mix(content, base_name)
+        if (header_options or {}).get("line_numbers", False):
+            content_for_pdf = _number_legacy_mix_sources(content_for_pdf)
         wrapped = wrap_preserve_indent(content_for_pdf, max_char_width)
 
         pdf_name = os.path.splitext(file_name)[0] + ".pdf"
@@ -928,15 +1073,14 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             doc = SimpleDocTemplate(pdf_path, pagesize=A4)
             story = [Preformatted(wrapped, monospace_style)]
             doc.build(story)
-            # Anche i PDF creati dal testo mix ricevono un'intestazione
-            # costante su ogni pagina, su due righe e adattata ai margini.
-            header = build_export_header(base_dir, base_name, header_options, class_name)
+            # Applica il contatore n di m dopo aver creato TUTTE le pagine.
             reader = PdfReader(pdf_path)
             writer = PdfWriter()
             for page in reader.pages:
-                if header:
-                    _add_header_to_page(page, header)
                 writer.add_page(page)
+            writer = _decorate_student_pages(
+                writer, base_dir, base_name, header_options, class_name
+            )
             temporary_pdf = pdf_path + ".tmp"
             with open(temporary_pdf, "wb") as output_stream:
                 writer.write(output_stream)
@@ -1015,11 +1159,8 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
                 p_index = 0
                 while p_index < len(reader.pages):
                     page = reader.pages[p_index]
-                    header = build_export_header(
-                        base_dir, entry_name, header_options, class_name
-                    )
-                    if header:
-                        _add_header_to_page(page, header)
+                    # Originale invariato: intestazione aggiunta soltanto
+                    # dopo aver calcolato il totale delle pagine consegnate.
                     writer.add_page(page)
                     pages_found = pages_found + 1
                     p_index = p_index + 1
@@ -1028,6 +1169,9 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             # nessun PDF trovato in questa cartella, passo alla successiva
             continue
 
+        writer = _decorate_student_pages(
+            writer, base_dir, entry_name, header_options, class_name
+        )
         out_name = entry_name + "_pdfmix.pdf"
         out_path = os.path.join(pdf_output_directory, out_name)
 
