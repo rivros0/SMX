@@ -350,6 +350,8 @@ def plot_similarity_matrix(output_directory, report_text=None):
     figure.subplots_adjust(
         left=0.23, right=0.94, top=0.93, bottom=0.27
     )
+    # Punto di ispezione per il collaudo grafico automatizzato.
+    heatmap_tab.smx_heatmap_axes = axes
     heatmap_canvas = FigureCanvasTkAgg(figure, master=heatmap_tab)
     heatmap_canvas.mpl_connect("button_press_event", on_heatmap_click)
     heatmap_canvas.draw()
