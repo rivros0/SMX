@@ -4,6 +4,7 @@ import unittest
 
 from similarity import _student_label_for_mix_file
 from similarity_graph import _connected_components, _layout_components
+from utils import student_surname_for_display
 
 
 class SimilarityLabelsTests(unittest.TestCase):
@@ -36,6 +37,23 @@ class SimilarityLabelsTests(unittest.TestCase):
             {"test03": "bianchi.luca@example.edu"},
         )
         self.assertEqual(label, "test03 — Bianchi")
+
+
+class CorrectionStudentDisplayTests(unittest.TestCase):
+    def test_email_shows_only_surname(self):
+        value = "rossi.mario2009@scuola.edu.it"
+        self.assertEqual(student_surname_for_display(value), "Rossi")
+
+    def test_full_name_shows_only_surname(self):
+        self.assertEqual(student_surname_for_display("Bianchi Luca"), "Bianchi")
+
+    def test_missing_association_is_placeholder(self):
+        self.assertEqual(student_surname_for_display(""), "—")
+
+    def test_email_address_does_not_leak_into_display(self):
+        result = student_surname_for_display("verdi.giulia@example.org")
+        self.assertNotIn("@", result)
+        self.assertNotIn("giulia", result.lower())
 
 
 class SimilarityGraphTests(unittest.TestCase):

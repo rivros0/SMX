@@ -174,7 +174,7 @@ def create_frame_correzione(root, global_config):
     tree.heading("mix_file", text="Mix file (clic per copiare)")
 
     tree.column("subdirectory", width=100, anchor="w")
-    tree.column("student", width=230, anchor="w")
+    tree.column("student", width=145, anchor="w")
     tree.column("num_folders", width=80, anchor="center")
     tree.column("num_files", width=80, anchor="center")
     tree.column("num_extension_files", width=140, anchor="center")
@@ -365,7 +365,11 @@ def create_frame_correzione(root, global_config):
         ]
         for subdir_name in sorted(subdirectories):
             test_key = subdir_name.rsplit("__", 1)[-1]
-            student = associations.get(test_key, "—")
+            # Nell'interfaccia di correzione mostriamo il solo cognome.
+            # L'email integrale resta nel manifest per le funzionalità interne.
+            student = utils.student_surname_for_display(
+                associations.get(test_key, "")
+            )
             stats = utils.count_directory_content(os.path.join(path, subdir_name), entry_extension)
             selected = business_logic.selected_source_files(os.path.join(path, subdir_name), entry_extension.get(), entry_excluded.get())
             tree.insert("", "end", values=(
