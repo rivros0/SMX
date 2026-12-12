@@ -1,0 +1,1 @@
+Release SMX v0.9.14: corrected Export PDF header rendering in two fixed rows, with fitted font size and no clipped student information. Removes duplicate header renderer.
