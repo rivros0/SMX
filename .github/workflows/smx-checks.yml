@@ -25,7 +25,7 @@ jobs:
         run: |
           python -m compileall -q SMX.py smx_version.py launcher_config.py smx_launcher.py build_release.py
           python -m compileall -q frame_preparazione.py similarity.py similarity_graph.py
-          python -m compileall -q frame_live.py student_card_widget.py session_manager.py frame_export.py business_logic.py utils.py test_live_export.py test_similarity_views.py
+          python -m compileall -q frame_live.py student_card_widget.py session_manager.py frame_export.py business_logic.py utils.py test_live_export.py test_similarity_views.py test_export_numbering.py
 
       - name: Install PDF generation test dependencies
         run: python -m pip install "reportlab>=4,<5" "PyPDF2>=3,<4"
@@ -34,7 +34,7 @@ jobs:
         run: python -m pip install "numpy>=1.26,<3" "matplotlib>=3.8,<4" "seaborn>=0.13,<1"
 
       - name: Launcher, Live/Export and similarity tests
-        run: python -m unittest -v test_smx_launcher.py test_live_export.py test_similarity_views.py
+        run: python -m unittest -v test_smx_launcher.py test_live_export.py test_similarity_views.py test_export_numbering.py
 
       # Il vecchio test controllava solo i calcoli e non apriva i widget Tk.
       # Xvfb permette di riprodurre il problema dei grafi vuoti su Linux CI.
