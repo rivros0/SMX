@@ -93,18 +93,15 @@ class SMXApplication:
         menu = tk.Menu(self.root)
         file_menu = tk.Menu(menu, tearoff=False)
         file_menu.add_command(label="Nuova verifica…", command=self.new_project)
-        file_menu.add_command(label="Carica sessione .smxSession…", command=self.load_session)
-        file_menu.add_command(label="Carica verifica da cartella…", command=self.load_project)
+        # Il menu File contiene esclusivamente operazioni sulle verifiche.
+        # Manteniamo i metodi di salvataggio per compatibilità interna,
+        # ma l'utente esporta esplicitamente la sessione portabile.
+        file_menu.add_command(label="Apri verifica…", command=self.load_project)
         file_menu.add_command(label="Riprendi ultima verifica", command=self.resume_project)
         file_menu.add_separator()
-        file_menu.add_command(label="Salva", command=self.save_session)
-        file_menu.add_command(label="Salva con nome…", command=self.save_session_as)
-        file_menu.add_separator()
+        file_menu.add_command(label="Esporta sessione…", command=self.save_session_as)
+        file_menu.add_command(label="Importa sessione…", command=self.load_session)
         file_menu.add_command(label="Crea archivio completo…", command=self.archive_project)
-        file_menu.add_command(label="Associa alunni alle cartelle…", command=lambda: self.show_mode("Associa"))
-        file_menu.add_separator()
-        file_menu.add_command(label="Carica configurazione...", command=self.load_configuration)
-        file_menu.add_command(label="Salva configurazione...", command=self.save_configuration)
         file_menu.add_separator()
         file_menu.add_command(label="Esci", command=self.close)
         menu.add_cascade(label="File", menu=file_menu)
@@ -116,6 +113,17 @@ class SMXApplication:
             command=self.edit_remote_directory,
         )
         menu.add_cascade(label="Modifica", menu=edit_menu)
+
+        # Le impostazioni JSON non includono i file degli elaborati:
+        # appartengono a un menu separato dalla sessione .smxSession.
+        settings_menu = tk.Menu(menu, tearoff=False)
+        settings_menu.add_command(
+            label="Importa configurazione…", command=self.load_configuration
+        )
+        settings_menu.add_command(
+            label="Esporta configurazione…", command=self.save_configuration
+        )
+        menu.add_cascade(label="Impostazioni", menu=settings_menu)
 
         help_menu = tk.Menu(menu, tearoff=False)
         help_menu.add_command(label="Guida operativa", command=self.show_help)
