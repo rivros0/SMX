@@ -1,0 +1,2 @@
+Release SMX v0.9.15.
+Simplified File menu; moved configuration import/export under Settings; added optional per-student page numbers, MegaMerge footer page numbers, and per-source line numbering. Mixed-source PDF font references regression tested.
