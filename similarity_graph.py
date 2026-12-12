@@ -132,13 +132,16 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
     info_label = tk.Label(controls, text="", bg="white", anchor="w")
     info_label.pack(side="left", padx=12)
 
+    # La toolbar viene riservata prima del canvas. Su Tk è importante
+    # non allocare lo spazio del canvas quando il Notebook è ancora nascosto.
+    toolbar_frame = tk.Frame(parent)
+    toolbar_frame.pack(side="bottom", fill="x")
+
     figure = Figure(figsize=(10, 7), dpi=100)
     axes = figure.add_subplot(111)
     canvas = FigureCanvasTkAgg(figure, master=parent)
-    canvas.get_tk_widget().pack(fill="both", expand=True)
-
-    toolbar_frame = tk.Frame(parent)
-    toolbar_frame.pack(side="bottom", fill="x")
+    canvas_widget = canvas.get_tk_widget()
+    canvas_widget.pack(side="top", fill="both", expand=True)
     toolbar = NavigationToolbar2Tk(canvas, toolbar_frame)
     toolbar.update()
 
@@ -153,14 +156,16 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
 
         cutoff = float(threshold.get())
         edges = []
-        connected_nodes = set()
         for first in range(len(files)):
             for second in range(first + 1, len(files)):
-                value = float(matrix[first, second])
+                # Difflib può fornire valori differenti nelle due direzioni:
+                # la rete usa il più alto, così non perde un collegamento
+                # che nella matrice risulta sopra la soglia selezionata.
+                forward = float(matrix[first, second])
+                reverse = float(matrix[second, first])
+                value = max(forward, reverse)
                 if value >= cutoff:
                     edges.append((first, second, value))
-                    connected_nodes.add(first)
-                    connected_nodes.add(second)
 
         components = _connected_components(len(files), edges)
         if not show_isolated.get():
@@ -212,9 +217,30 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
                 bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.65},
             )
 
+        # Fissiamo i limiti esplicitamente: alcuni backend Tk/Matplotlib
+        # non autoscalano correttamente una figura creata in una scheda nascosta.
+        if current_positions:
+            x_values = [point[0] for point in current_positions.values()]
+            y_values = [point[1] for point in current_positions.values()]
+            min_x = min(x_values)
+            max_x = max(x_values)
+            min_y = min(y_values)
+            max_y = max(y_values)
+            x_margin = max(1.0, (max_x - min_x) * 0.18)
+            y_margin = max(1.0, (max_y - min_y) * 0.18)
+            axes.set_xlim(min_x - x_margin, max_x + x_margin)
+            axes.set_ylim(min_y - y_margin, max_y + y_margin)
+        else:
+            axes.text(
+                0.5, 0.5, "Nessun elaborato corrisponde ai filtri.",
+                transform=axes.transAxes, ha="center", va="center",
+                fontsize=12, color="#475569",
+            )
+            axes.set_xlim(0, 1)
+            axes.set_ylim(0, 1)
+
         axes.set_aspect("equal", adjustable="datalim")
         axes.axis("off")
-        axes.margins(0.20)
         axes.set_title("Rete delle somiglianze tra elaborati", fontsize=13)
 
         group_count = sum(1 for group in components if len(group) > 1)
@@ -283,5 +309,26 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
     show_isolated.trace_add("write", _on_filter_change)
     show_percentages.trace_add("write", _on_filter_change)
     canvas.mpl_connect("button_press_event", on_graph_click)
+
+    def refresh_visible_graph():
+        """
+        Il primo draw avviene solo dopo che Tk ha dato dimensioni reali
+        alla scheda Grafo. Il metodo è richiamato dalla selezione del tab.
+        """
+        if not canvas_widget.winfo_exists():
+            return
+        if canvas_widget.winfo_width() < 5 or canvas_widget.winfo_height() < 5:
+            return
+
+        redraw()
+        canvas.draw()
+
+    def on_canvas_resize(_event):
+        """Mantiene il grafo visibile anche dopo il resize della finestra."""
+        if canvas_widget.winfo_width() >= 5 and canvas_widget.winfo_height() >= 5:
+            canvas.draw_idle()
+
+    canvas_widget.bind("<Configure>", on_canvas_resize, add="+")
+    figure.smx_refresh = refresh_visible_graph
     redraw()
     return figure
