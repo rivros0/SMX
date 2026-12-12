@@ -544,7 +544,8 @@ def create_frame_live(root, global_config):
             """
             try:
                 result = scan_test_folder(
-                    folder_name, folder_path, scan_extension, count_lines=True
+                    folder_name, folder_path, scan_extension,
+                    count_lines=True, cancel_event=cancellation
                 )
                 if cancellation.is_set():
                     return
