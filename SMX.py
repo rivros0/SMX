@@ -109,6 +109,14 @@ class SMXApplication:
         file_menu.add_command(label="Esci", command=self.close)
         menu.add_cascade(label="File", menu=file_menu)
 
+        # Consente di cambiare il server senza creare una nuova verifica.
+        edit_menu = tk.Menu(menu, tearoff=False)
+        edit_menu.add_command(
+            label="Modifica Dir Remota…",
+            command=self.edit_remote_directory,
+        )
+        menu.add_cascade(label="Modifica", menu=edit_menu)
+
         help_menu = tk.Menu(menu, tearoff=False)
         help_menu.add_command(label="Guida operativa", command=self.show_help)
         help_menu.add_separator()
@@ -426,6 +434,131 @@ Buona pratica: conserva il file CONSEGNA_….smxSession e la Dir Locale prima di
         self.config["intro_text"].set(manifest.get("intro_text", ""))
         project.log_event("project_opened", {})
         self._save_state()
+
+    def edit_remote_directory(self):
+        """
+        Modifica il percorso remoto della verifica attualmente aperta.
+
+        La Dir Locale, gli elaborati raccolti e lo storico non vengono
+        spostati né cancellati. Il percorso viene salvato nel manifest,
+        nello stato dell'applicazione e nella sessione trasportabile.
+        """
+        is_scanning = self.config.get("is_live_scanning")
+        if callable(is_scanning) and is_scanning():
+            messagebox.showwarning(
+                "Modifica Dir Remota",
+                "È in corso la lettura di una cartella in Live. "
+                "Sospendi il monitoraggio e completa la scansione "
+                "prima di modificare la directory remota.",
+                parent=self.root,
+            )
+            return
+
+        current = self.config["remote_directory"].get().strip()
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Modifica Dir Remota")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+
+        body = ttk.Frame(dialog, padding=18)
+        body.pack(fill="both", expand=True)
+        ttk.Label(
+            body,
+            text="Directory remota sul server scolastico:",
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 7))
+
+        selected_path = tk.StringVar(value=current)
+        path_entry = ttk.Entry(body, textvariable=selected_path, width=65)
+        path_entry.grid(row=1, column=0, sticky="ew")
+
+        def browse_remote():
+            initial = selected_path.get().strip()
+            if not os.path.isdir(initial):
+                initial = os.path.expanduser("~")
+            chosen = filedialog.askdirectory(
+                parent=dialog,
+                title="Seleziona la nuova Dir Remota",
+                initialdir=initial,
+                mustexist=True,
+            )
+            if chosen:
+                selected_path.set(chosen)
+
+        ttk.Button(body, text="Sfoglia…", command=browse_remote).grid(
+            row=1, column=1, padx=(8, 0)
+        )
+        ttk.Label(
+            body,
+            text="È possibile inserire direttamente anche un percorso UNC (es. \\\\server\\verifiche).",
+            foreground="#475569",
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(7, 0))
+
+        buttons = ttk.Frame(body)
+        buttons.grid(row=3, column=0, columnspan=2, sticky="e", pady=(18, 0))
+
+        def apply_new_directory():
+            new_directory = selected_path.get().strip().strip('"')
+            if not new_directory:
+                messagebox.showwarning(
+                    "Modifica Dir Remota",
+                    "Indica una directory remota non vuota.",
+                    parent=dialog,
+                )
+                return
+            if new_directory == current:
+                dialog.destroy()
+                return
+
+            if not os.path.isdir(new_directory):
+                accepted = messagebox.askyesno(
+                    "Directory non raggiungibile",
+                    "Il percorso indicato non è attualmente accessibile:\\n"
+                    + new_directory
+                    + "\\n\\nVuoi salvarlo comunque? "
+                    "Potrai utilizzarlo quando il server sarà disponibile.",
+                    parent=dialog,
+                )
+                if not accepted:
+                    return
+
+            # Tutti i salvataggi su disco precedono la modifica della GUI:
+            # in caso di errore il progetto mantiene il vecchio percorso.
+            local = self.config["local_directory"].get().strip()
+            try:
+                if local and (Path(local) / PROJECT_FILE).is_file():
+                    project = VerificationProject(local)
+                    project.save(remote_directory=new_directory)
+                    project.log_event(
+                        "remote_directory_changed",
+                        {"previous": current, "current": new_directory},
+                    )
+                    project.save_session_file()
+            except (OSError, ValueError) as error:
+                messagebox.showerror(
+                    "Modifica Dir Remota",
+                    "Impossibile aggiornare il progetto:\\n" + str(error),
+                    parent=dialog,
+                )
+                return
+
+            self.config["remote_directory"].set(new_directory)
+            self._save_state()
+            dialog.destroy()
+
+            # Riapre i frame con il nuovo percorso: niente vecchie sessioni
+            # Live o timer rivolti alla precedente condivisione.
+            self._rebuild_frames()
+
+        ttk.Button(
+            buttons, text="Annulla", command=dialog.destroy
+        ).pack(side="right", padx=(8, 0))
+        ttk.Button(
+            buttons, text="Salva", command=apply_new_directory
+        ).pack(side="right")
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        path_entry.focus_set()
+        dialog.bind("<Return>", lambda _event: apply_new_directory())
 
     def choose_local_directory(self):
         directory = filedialog.askdirectory(
