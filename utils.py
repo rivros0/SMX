@@ -121,6 +121,28 @@ def add_tooltip(widget, text):
     return ToolTip(widget, text)
 
 
+def student_surname_for_display(association):
+    """
+    Mostra soltanto il cognome associato a una postazione.
+
+    Per le email scolastiche nel formato cognome.nome@dominio usa la parte
+    precedente al primo punto; supporta anche nominativi separati da spazi
+    o underscore. L'associazione originale rimane invariata nel progetto.
+    """
+    import re
+
+    value = str(association or "").strip()
+    if not value:
+        return "—"
+
+    local_part = value.split("@", 1)[0].strip()
+    tokens = re.split(r"[.\\s_]+", local_part, maxsplit=1)
+    surname = tokens[0].strip()
+    if not surname:
+        return "—"
+    return surname.capitalize()
+
+
 # =============================================================================
 #  UTILITÀ PER LA SCHEDA "CORREZIONE"
 # =============================================================================
