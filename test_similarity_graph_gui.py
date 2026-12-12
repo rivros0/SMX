@@ -94,6 +94,21 @@ class GraphTkIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(notebook)
             self.assertEqual(len(notebook.tabs()), 2)
 
+            heatmap_tab = notebook.nametowidget(notebook.tabs()[0])
+            self.assertTrue(hasattr(heatmap_tab, "smx_heatmap_axes"))
+            heatmap_axes = heatmap_tab.smx_heatmap_axes
+            self.assertEqual(
+                list(heatmap_axes.get_xticks()),
+                [index + 0.5 for index in range(10)],
+            )
+            self.assertEqual(
+                list(heatmap_axes.get_yticks()),
+                [index + 0.5 for index in range(10)],
+            )
+            for tick_label in heatmap_axes.get_xticklabels():
+                self.assertEqual(tick_label.get_horizontalalignment(), "right")
+                self.assertEqual(tick_label.get_rotation(), 45.0)
+
             graph_tab = notebook.nametowidget(notebook.tabs()[1])
             self.assertFalse(hasattr(graph_tab, "smx_graph_figure"))
 
