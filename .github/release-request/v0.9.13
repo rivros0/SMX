@@ -1,0 +1,1 @@
+Release SMX v0.9.13: resolve blank similarity graph on Linux when Matplotlib toolbar resources fail; keep graph visible with independent zoom/export and diagnostic tracebacks, bundle Matplotlib assets.
