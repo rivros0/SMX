@@ -815,7 +815,6 @@ def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names
         if not paths:
             continue
         writer = PdfWriter()
-        header = build_export_header(base_dir, folder, header_options, class_name)
         target = os.path.join(output, folder + "_mix.pdf")
         temporary = target + ".tmp"
         try:
@@ -1052,6 +1051,8 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
 
         content = _normalize_text(content)
         content_for_pdf = estrai_contenuto_per_pdf_da_mix(content, base_name)
+        if (header_options or {}).get("line_numbers", False):
+            content_for_pdf = _number_legacy_mix_sources(content_for_pdf)
         wrapped = wrap_preserve_indent(content_for_pdf, max_char_width)
 
         pdf_name = os.path.splitext(file_name)[0] + ".pdf"
@@ -1061,15 +1062,14 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             doc = SimpleDocTemplate(pdf_path, pagesize=A4)
             story = [Preformatted(wrapped, monospace_style)]
             doc.build(story)
-            # Anche i PDF creati dal testo mix ricevono un'intestazione
-            # costante su ogni pagina, su due righe e adattata ai margini.
-            header = build_export_header(base_dir, base_name, header_options, class_name)
+            # Applica il contatore n di m dopo aver creato TUTTE le pagine.
             reader = PdfReader(pdf_path)
             writer = PdfWriter()
             for page in reader.pages:
-                if header:
-                    _add_header_to_page(page, header)
                 writer.add_page(page)
+            _decorate_student_pages(
+                writer, base_dir, base_name, header_options, class_name
+            )
             temporary_pdf = pdf_path + ".tmp"
             with open(temporary_pdf, "wb") as output_stream:
                 writer.write(output_stream)
@@ -1148,11 +1148,8 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
                 p_index = 0
                 while p_index < len(reader.pages):
                     page = reader.pages[p_index]
-                    header = build_export_header(
-                        base_dir, entry_name, header_options, class_name
-                    )
-                    if header:
-                        _add_header_to_page(page, header)
+                    # Originale invariato: intestazione aggiunta soltanto
+                    # dopo aver calcolato il totale delle pagine consegnate.
                     writer.add_page(page)
                     pages_found = pages_found + 1
                     p_index = p_index + 1
@@ -1161,6 +1158,9 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             # nessun PDF trovato in questa cartella, passo alla successiva
             continue
 
+        _decorate_student_pages(
+            writer, base_dir, entry_name, header_options, class_name
+        )
         out_name = entry_name + "_pdfmix.pdf"
         out_path = os.path.join(pdf_output_directory, out_name)
 
