@@ -1,0 +1,1 @@
+Release SMX v0.9.12: heatmap axis labels aligned with cell centers, graph created lazily after selecting its tab; GUI integration tests validated with Xvfb.
