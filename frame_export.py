@@ -328,7 +328,7 @@ def create_frame_export(root, global_config):
         # alla stampa fronte/retro; parte da 1 e termina all'ultima pagina.
         if header_flags["document_page"].get():
             try:
-                business_logic.add_document_page_numbers(writer)
+                writer = business_logic.add_document_page_numbers(writer)
             except Exception as exc:
                 messagebox.showerror(
                     "Numerazione MegaMerge",
