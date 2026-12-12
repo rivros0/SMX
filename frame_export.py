@@ -43,6 +43,11 @@ def create_frame_export(root, global_config):
         "student": tk.BooleanVar(value=True),
         "folder": tk.BooleanVar(value=True),
         "date": tk.BooleanVar(value=True),
+        # Opzioni avanzate inizialmente disattivate: l'export classico
+        # resta identico finché non vengono abilitate esplicitamente.
+        "student_page": tk.BooleanVar(value=False),
+        "line_numbers": tk.BooleanVar(value=False),
+        "document_page": tk.BooleanVar(value=False),
     }
 
     def get_header_options():
@@ -51,6 +56,8 @@ def create_frame_export(root, global_config):
             "student": header_flags["student"].get(),
             "folder": header_flags["folder"].get(),
             "date": header_flags["date"].get(),
+            "student_page": header_flags["student_page"].get(),
+            "line_numbers": header_flags["line_numbers"].get(),
         }
 
     # ======================================================================
@@ -317,6 +324,18 @@ def create_frame_export(root, global_config):
 
             idx = idx + 1
 
+        # La numerazione globale include le pagine di separazione necessarie
+        # alla stampa fronte/retro; parte da 1 e termina all'ultima pagina.
+        if header_flags["document_page"].get():
+            try:
+                business_logic.add_document_page_numbers(writer)
+            except Exception as exc:
+                messagebox.showerror(
+                    "Numerazione MegaMerge",
+                    "Impossibile numerare le pagine del documento:\n" + str(exc)
+                )
+                return
+
         # Nome chiaro e portabile per l'invio/stampa finale.
         verifica = _get_verifica_name_clean()
         classe = _get_class_name_clean()
@@ -386,6 +405,9 @@ def create_frame_export(root, global_config):
     header_controls.grid(
         row=2, column=0, columnspan=3, sticky="ew", padx=8, pady=(4, 8)
     )
+    # Prima riga: intestazioni già esistenti, abilitate di default.
+    default_options_row = tk.Frame(header_controls, bg=YELLOW_BG)
+    default_options_row.pack(side="top", anchor="w", fill="x")
     for option_key, label in (
         ("class", "Classe"),
         ("student", "Alunno"),
@@ -393,9 +415,23 @@ def create_frame_export(root, global_config):
         ("date", "Data (gg/mm/aaaa)"),
     ):
         tk.Checkbutton(
-            header_controls, text=label, variable=header_flags[option_key],
+            default_options_row, text=label, variable=header_flags[option_key],
             bg=YELLOW_BG, activebackground=YELLOW_BG
         ).pack(side="left", padx=(0, 20))
+
+    # Seconda riga: nuove opzioni di impaginazione indipendenti.
+    numbering_options_row = tk.Frame(header_controls, bg=YELLOW_BG)
+    numbering_options_row.pack(side="top", anchor="w", fill="x", pady=(5, 0))
+    for option_key, label in (
+        ("student_page", "Pagina dell'alunno (n di m) — intestazione"),
+        ("document_page", "Pagina del MegaMerge (n di m) — piè di pagina"),
+        ("line_numbers", "Numeri di riga per ciascun file sorgente"),
+    ):
+        tk.Checkbutton(
+            numbering_options_row, text=label,
+            variable=header_flags[option_key],
+            bg=YELLOW_BG, activebackground=YELLOW_BG
+        ).pack(side="left", padx=(0, 16))
 
     # ======================================================================
     #  RIGHE 3-4: TEXT AREA ELENCO FILE OUTPUT (00_MixOutput)
