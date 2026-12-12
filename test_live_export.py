@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 
 import business_logic
@@ -82,6 +83,21 @@ class RemoteFolderScannerTests(unittest.TestCase):
         self.assertEqual(first[1], 1)
         self.assertEqual(first[2], 2)
         self.assertEqual(first[3], ["program.py"])
+
+    def test_cancelled_folder_scan_does_not_read_more_files(self):
+        """
+        Una cancellazione già impostata impedisce nuove letture remote.
+        Le funzioni storiche senza cancel_event restano compatibili.
+        """
+        cancel = threading.Event()
+        cancel.set()
+        result = scan_test_folder(
+            "test01", str(self.remote / "test01"), ".py",
+            count_lines=True, cancel_event=cancel
+        )
+        self.assertEqual(result[0], "test01")
+        self.assertEqual(result[1], 0)
+        self.assertEqual(result[2], 0)
 
     def test_existing_full_scan_api_is_compatible(self):
         results = scan_remote_directory(str(self.remote), ".py", count_lines=True)

@@ -2,6 +2,7 @@
 import datetime
 import queue
 import threading
+import time
 
 import data_handler
 from session_manager import SessionManager
@@ -14,6 +15,11 @@ from utils import enable_mousewheel, scan_test_folder, add_tooltip
 DEFAULT_SCAN_SECONDS = 3.0  # pausa tra le singole cartelle test
 MIN_SCAN_SECONDS = 1.0
 MAX_SCAN_SECONDS = 300.0
+
+# Limite per ciascuna cartella: non costituisce un timeout del sistema SMB.
+# Permette alla GUI di recuperare il controllo quando un thread rimane bloccato.
+FOLDER_WATCHDOG_SECONDS = 30
+MAX_ORPHAN_WORKERS = 2
 
 def create_frame_live(root, global_config):
     frame = tk.Frame(root, bg='#046276')
@@ -52,6 +58,11 @@ def create_frame_live(root, global_config):
         "scan_delay": DEFAULT_SCAN_SECONDS,
         "current": None,
         "token": 0,
+        "worker": None,
+        "started_at": None,
+        "cancel_event": None,
+        "blocked_workers": {},
+        "failed_folders": set(),
     }
 
     lbl_ext = tk.Label(frame, text='Estensioni:', bg='white')
@@ -144,6 +155,7 @@ def create_frame_live(root, global_config):
 
     auto_job_id = None
     scan_poll_job = None
+    scan_watchdog_job = None
     last_valid_seconds = DEFAULT_SCAN_SECONDS
 
     def build_session_manager():
@@ -384,6 +396,81 @@ def create_frame_live(root, global_config):
             delay = int(validate_scan_interval() * 1000)
             auto_job_id = frame.after(delay, aggiorna_dashboard)
 
+    def cancel_scan_watchdog():
+        """Rimuove il controllo temporizzato della lettura corrente."""
+        nonlocal scan_watchdog_job
+        if scan_watchdog_job is not None:
+            try:
+                frame.after_cancel(scan_watchdog_job)
+            except tk.TclError:
+                pass
+            scan_watchdog_job = None
+
+    def live_workers_still_blocked():
+        """
+        Scarta i thread terminati: un timeout GUI non interrompe
+        una chiamata di rete già entrata nel sistema operativo.
+        """
+        blocked = scan_state["blocked_workers"]
+        for name, worker in list(blocked.items()):
+            if not worker.is_alive():
+                blocked.pop(name, None)
+        return len(blocked)
+
+    def abandon_current_folder(reason):
+        """
+        Sblocca immediatamente il ciclo GUI e ignora i risultati tardivi.
+        Il thread remoto non viene terminato forzatamente: i filesystem
+        montati possono non supportare l'interruzione di una lettura.
+        """
+        nonlocal monitoring_active
+        current = scan_state["current"]
+        worker = scan_state["worker"]
+        cancel_scan_watchdog()
+        cancellation = scan_state["cancel_event"]
+        if cancellation is not None:
+            cancellation.set()
+        if current and worker is not None and worker.is_alive():
+            scan_state["blocked_workers"][current] = worker
+        scan_state["token"] += 1
+        scan_state["active"] = False
+        scan_state["current"] = None
+        scan_state["worker"] = None
+        scan_state["cancel_event"] = None
+        cancel_scan_timer()
+        set_scanning_card(None)
+        btn_scan.configure(state="normal")
+        if not is_finalized:
+            btn_collect.configure(state="normal")
+            btn_finalize.configure(state="normal")
+        monitoring_active = False
+        btn_monitoring.configure(
+            text="○ Monitoraggio sospeso", bg="#fee2e2", fg="#991b1b"
+        )
+        log_to_ui(reason)
+        lbl_esito.configure(text=reason, fg="#b91c1c")
+
+    def watchdog_current_folder(token, folder_name):
+        """Scatta se la cartella non ha concluso la lettura entro 30 s."""
+        nonlocal scan_watchdog_job
+        scan_watchdog_job = None
+        if not scan_state["active"] or token != scan_state["token"]:
+            return
+        if scan_state["current"] != folder_name:
+            return
+
+        scan_state["failed_folders"].add(folder_name)
+        display_name = folder_name
+        if folder_name == "__discovery__":
+            display_name = "elenco cartelle remote"
+        abandon_current_folder(
+            "⚠️ Timeout monitoraggio: {} supera {} s. "
+            "Monitoraggio sospeso; Scan manuale nuovamente disponibile. "
+            "La richiesta in corso sarà temporaneamente saltata.".format(
+                display_name, FOLDER_WATCHDOG_SECONDS
+            )
+        )
+
     def set_scanning_card(folder_name):
         """Spegne tutti gli spinner prima di accenderne uno soltanto."""
         for card_name, card in list(cards.items()):
@@ -409,8 +496,8 @@ def create_frame_live(root, global_config):
                 card.update_card()
 
     def start_next_folder():
-        """Avvia una sola lettura SMB in un thread dedicato."""
-        nonlocal auto_job_id
+        """Avvia una singola lettura non concorrente per la cartella corrente."""
+        nonlocal auto_job_id, scan_watchdog_job
         auto_job_id = None
         if not scan_state["active"]:
             return
@@ -423,22 +510,49 @@ def create_frame_live(root, global_config):
 
         folder_name, folder_path = scan_state["folders"][scan_state["index"]]
         scan_state["index"] += 1
+
+        # Una lettura SMB bloccata non va duplicata nello stesso percorso.
+        # La scansione manuale può così proseguire sugli altri studenti.
+        blocked = scan_state["blocked_workers"].get(folder_name)
+        if blocked is not None and blocked.is_alive():
+            log_to_ui(
+                "⚠️ {} saltata: lettura precedente ancora in corso sul server.".format(
+                    folder_name
+                )
+            )
+            scan_state["errors"] += 1
+            if scan_state["index"] >= len(scan_state["folders"]):
+                finish_scan()
+            else:
+                auto_job_id = frame.after(
+                    int(scan_state["scan_delay"] * 1000), start_next_folder
+                )
+            return
+
         scan_state["current"] = folder_name
         set_scanning_card(folder_name)
         token = scan_state["token"]
         scan_extension = scan_state["extensions"]
         manager = scan_state["manager"]
         baseline = scan_state["baseline"]
+        cancellation = threading.Event()
+        scan_state["cancel_event"] = cancellation
+        scan_state["started_at"] = time.monotonic()
 
         def read_student_folder():
             """
-            La lettura remota e l'archiviazione locale sono nello stesso
-            thread: lo scheduler Tk non rimane bloccato dai file SMB.
+            Le operazioni SMB rimangono nel thread secondario.
+            Dopo una sospensione si evita di creare NUOVI snapshot;
+            un'operazione SMB già iniziata non può essere interrotta qui.
             """
             try:
                 result = scan_test_folder(
-                    folder_name, folder_path, scan_extension, count_lines=True
+                    folder_name, folder_path, scan_extension,
+                    count_lines=True, cancel_event=cancellation
                 )
+                if cancellation.is_set():
+                    return
+
                 sampled = manager.add_sample(
                     [{
                         "name": folder_name,
@@ -448,15 +562,27 @@ def create_frame_live(root, global_config):
                     baseline_override=baseline,
                     complete_cycle=False,
                 )
+                if cancellation.is_set():
+                    return
                 scan_events.put((token, "success", result, sampled))
             except Exception as error:
-                scan_events.put((token, "error", folder_name, str(error)))
+                if not cancellation.is_set():
+                    scan_events.put((token, "error", folder_name, str(error)))
 
-        threading.Thread(target=read_student_folder, daemon=True).start()
+        worker = threading.Thread(target=read_student_folder, daemon=True)
+        scan_state["worker"] = worker
+        worker.start()
+        cancel_scan_watchdog()
+        scan_watchdog_job = frame.after(
+            FOLDER_WATCHDOG_SECONDS * 1000,
+            watchdog_current_folder,
+            token, folder_name
+        )
 
     def finish_scan():
         """Conclude il giro, preservando la baseline e aggiornando heatmap."""
         nonlocal auto_job_id, last_results
+        cancel_scan_watchdog()
         set_scanning_card(None)
         if scan_state["baseline"] and scan_state["results"]:
             scan_state["manager"].complete_sampling_cycle()
@@ -465,6 +591,8 @@ def create_frame_live(root, global_config):
         errors = scan_state["errors"]
         scan_state["active"] = False
         scan_state["current"] = None
+        scan_state["worker"] = None
+        scan_state["cancel_event"] = None
         btn_scan.configure(state="normal")
         if not is_finalized:
             btn_collect.configure(state="normal")
@@ -496,13 +624,49 @@ def create_frame_live(root, global_config):
 
     def poll_scan_events():
         """Applica gli esiti alla GUI solo nel thread principale Tkinter."""
-        nonlocal scan_poll_job, auto_job_id
+        nonlocal scan_poll_job, auto_job_id, last_results
         try:
             while True:
                 token, status, first, second = scan_events.get_nowait()
                 if token != scan_state["token"] or not scan_state["active"]:
                     continue
+                cancel_scan_watchdog()
                 set_scanning_card(None)
+                scan_state["worker"] = None
+                scan_state["cancel_event"] = None
+
+                if status == "discovered":
+                    folders = first
+                    scan_state["folders"] = folders
+                    if not folders:
+                        lbl_esito.configure(
+                            text="Nessuna cartella test trovata.", fg="orange"
+                        )
+                        finish_scan()
+                        continue
+
+                    # Costruisce card e intestazioni soltanto nel thread Tk.
+                    associations = global_config.get("student_associations", {})
+                    placeholder_results = []
+                    for name, _folder in folders:
+                        if associations.get(name):
+                            placeholder_results.append(
+                                (name, 0, 0, [], "-", "-")
+                            )
+                    if sorted(cards) != sorted(result[0] for result in placeholder_results):
+                        last_results = placeholder_results
+                        render_dashboard(last_results)
+
+                    scan_state["current"] = None
+                    start_next_folder()
+                    continue
+
+                if status == "discovery_error":
+                    abandon_current_folder(
+                        "⚠️ Impossibile elencare la directory remota: "
+                        + str(first)
+                    )
+                    continue
 
                 if status == "success":
                     result = first
@@ -540,9 +704,18 @@ def create_frame_live(root, global_config):
         Avvia un giro non concorrente: test01, pausa, test02, pausa, ...
         La scansione manuale utilizza lo stesso percorso e la stessa pausa.
         """
-        nonlocal auto_job_id, session_manager, last_results
+        nonlocal auto_job_id, session_manager, last_results, scan_watchdog_job
         cancel_scan_timer()
         if is_finalized or scan_state["active"]:
+            return
+        blocked_count = live_workers_still_blocked()
+        if blocked_count >= MAX_ORPHAN_WORKERS:
+            message = (
+                "⚠️ {} letture remote risultano ancora bloccate. "
+                "Nuove scansioni sospese per non sovraccaricare il server."
+            ).format(blocked_count)
+            lbl_esito.configure(text=message, fg="red")
+            log_to_ui(message)
             return
         if global_config["current_mode"].get() != "Live" and monitoring_active:
             # La scheda non visibile non deve generare traffico periodico.
@@ -550,8 +723,8 @@ def create_frame_live(root, global_config):
             return
 
         remote_path = global_config["remote_directory"].get().strip()
-        if not remote_path or not os.path.isdir(remote_path):
-            lbl_esito.config(text="⚠️ Directory remota non valida.", fg="red")
+        if not remote_path:
+            lbl_esito.config(text="⚠️ Directory remota non impostata.", fg="red")
             schedule_automatic_scan()
             return
 
@@ -571,25 +744,13 @@ def create_frame_live(root, global_config):
         except (TypeError, ValueError):
             pass
 
-        # Scoperta una tantum dei nomi cartella per questo giro.
-        try:
-            folders = list(data_handler._iter_test_folders(remote_path))
-        except OSError as error:
-            log_to_ui("Impossibile elencare cartelle remote: " + str(error))
-            schedule_automatic_scan()
-            return
-
-        if not folders:
-            lbl_esito.configure(text="Nessuna cartella test trovata.", fg="orange")
-            schedule_automatic_scan()
-            return
-
         scan_state["active"] = True
         scan_state["token"] += 1
         scan_state["index"] = 0
         scan_state["errors"] = 0
-        scan_state["folders"] = folders
+        scan_state["folders"] = []
         scan_state["results"] = {}
+        scan_state["current"] = "__discovery__"
         scan_state["baseline"] = session_manager._baseline_pending
         scan_state["manager"] = session_manager
         scan_state["automatic"] = monitoring_active
@@ -599,19 +760,35 @@ def create_frame_live(root, global_config):
         btn_collect.configure(state="disabled")
         btn_finalize.configure(state="disabled")
 
-        # Le card sono visibili ANCHE durante il primo giro, prima del dato.
-        associations = global_config.get("student_associations", {})
-        placeholder_results = []
-        for name, _folder in folders:
-            if associations.get(name):
-                placeholder_results.append(
-                    (name, 0, 0, [], "-", "-")
-                )
-        if sorted(cards) != sorted(result[0] for result in placeholder_results):
-            last_results = placeholder_results
-            render_dashboard(last_results)
+        token = scan_state["token"]
+        cancellation = threading.Event()
+        scan_state["cancel_event"] = cancellation
+        scan_state["started_at"] = time.monotonic()
 
-        start_next_folder()
+        def discover_folders():
+            """
+            Anche la verifica del mount e l'elenco delle cartelle SMB devono
+            rimanere fuori dal thread grafico: possono bloccarsi senza timeout.
+            """
+            try:
+                if not os.path.isdir(remote_path):
+                    raise OSError("Directory remota non disponibile: " + remote_path)
+                folders = list(data_handler._iter_test_folders(remote_path))
+                if not cancellation.is_set():
+                    scan_events.put((token, "discovered", folders, None))
+            except Exception as error:
+                if not cancellation.is_set():
+                    scan_events.put((token, "discovery_error", str(error), None))
+
+        worker = threading.Thread(target=discover_folders, daemon=True)
+        scan_state["worker"] = worker
+        worker.start()
+        cancel_scan_watchdog()
+        scan_watchdog_job = frame.after(
+            FOLDER_WATCHDOG_SECONDS * 1000,
+            watchdog_current_folder,
+            token, "__discovery__"
+        )
 
     def clear_dashboard():
         nonlocal last_results
@@ -655,14 +832,17 @@ def create_frame_live(root, global_config):
             if not scan_state["active"]:
                 aggiorna_dashboard()
         else:
-            cancel_scan_timer()
-            btn_monitoring.config(
-                text="○ Monitoraggio sospeso", bg="#fee2e2", fg="#991b1b"
-            )
-            log_to_ui(
-                "Monitoraggio sospeso: la cartella già in lettura "
-                "verrà completata, senza avviarne altre."
-            )
+            if scan_state["active"]:
+                abandon_current_folder(
+                    "Monitoraggio automatico interrotto dall'utente. "
+                    "Scan manuale nuovamente disponibile."
+                )
+            else:
+                cancel_scan_timer()
+                btn_monitoring.config(
+                    text="○ Monitoraggio sospeso", bg="#fee2e2", fg="#991b1b"
+                )
+                log_to_ui("Monitoraggio automatico sospeso.")
 
     btn_monitoring.config(command=toggle_monitoring)
     entry_scan_seconds.bind("<FocusOut>", validate_scan_interval)
@@ -689,7 +869,11 @@ def create_frame_live(root, global_config):
         if event.widget is not frame:
             return
         scan_state["token"] += 1
+        cancellation = scan_state["cancel_event"]
+        if cancellation is not None:
+            cancellation.set()
         cancel_scan_timer()
+        cancel_scan_watchdog()
         if scan_poll_job is not None:
             try:
                 frame.after_cancel(scan_poll_job)

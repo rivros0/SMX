@@ -275,7 +275,7 @@ def _format_age(last_mod_timestamp: float | None) -> str:
     return "<1m"
 
 
-def scan_test_folder(folder_name, folder_path, extension, count_lines=False):
+def scan_test_folder(folder_name, folder_path, extension, count_lines=False, cancel_event=None):
     """
     Legge una sola cartella remota, senza scandire le altre postazioni.
 
@@ -292,7 +292,13 @@ def scan_test_folder(folder_name, folder_path, extension, count_lines=False):
         return
 
     for current_root, _directories, files in os.walk(folder_path, onerror=on_walk_error):
+        # La cancellazione è cooperativa: non può interrompere un'operazione
+        # SMB già in corso, ma evita di avviare altre letture quando ritorna.
+        if cancel_event is not None and cancel_event.is_set():
+            break
         for file_name in files:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             matched = not exts
             if exts:
                 matched = any(file_name.lower().endswith(ext) for ext in exts)
