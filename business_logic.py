@@ -424,8 +424,13 @@ def _decorate_student_pages(writer, base_directory, folder_name,
     show_student_number = bool(options.get("student_page", False))
     total = len(writer.pages)
     if total == 0:
-        return
+        return writer
 
+    # IMPORTANTE: PyPDF2 non può importare in sicurezza i font di un
+    # overlay ReportLab direttamente in una pagina già appartenente al
+    # PdfWriter finale. Cloniamo la pagina in un nuovo writer DOPO l'overlay,
+    # così i riferimenti indiretti alle risorse del font vengono risolti.
+    stamped_writer = PdfWriter()
     for page_index, page in enumerate(writer.pages, start=1):
         current = None
         count = None
@@ -438,6 +443,8 @@ def _decorate_student_pages(writer, base_directory, folder_name,
         )
         if header:
             _add_header_to_page(page, header)
+        stamped_writer.add_page(page)
+    return stamped_writer
 
 
 def add_document_page_numbers(writer):
@@ -448,6 +455,7 @@ def add_document_page_numbers(writer):
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
     total = len(writer.pages)
+    stamped_writer = PdfWriter()
     for index, page in enumerate(writer.pages, start=1):
         width = float(page.mediabox.width)
         height = float(page.mediabox.height)
@@ -465,6 +473,9 @@ def add_document_page_numbers(writer):
         overlay.save()
         buffer.seek(0)
         page.merge_page(PdfReader(buffer).pages[0])
+        stamped_writer.add_page(page)
+
+    return stamped_writer
 
 
 # =============================================================================
@@ -841,7 +852,7 @@ def create_filtered_pdfs(base_directory, report_text, extensions, excluded_names
                 continue
             # Applica la numerazione locale soltanto dopo aver contato
             # tutte le pagine effettive della verifica.
-            _decorate_student_pages(
+            writer = _decorate_student_pages(
                 writer, base_dir, folder, header_options, class_name
             )
             with open(temporary, "wb") as stream:
@@ -1067,7 +1078,7 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             writer = PdfWriter()
             for page in reader.pages:
                 writer.add_page(page)
-            _decorate_student_pages(
+            writer = _decorate_student_pages(
                 writer, base_dir, base_name, header_options, class_name
             )
             temporary_pdf = pdf_path + ".tmp"
@@ -1158,7 +1169,7 @@ def create_individual_pdfs(base_directory, report_text, header_options=None, cla
             # nessun PDF trovato in questa cartella, passo alla successiva
             continue
 
-        _decorate_student_pages(
+        writer = _decorate_student_pages(
             writer, base_dir, entry_name, header_options, class_name
         )
         out_name = entry_name + "_pdfmix.pdf"
