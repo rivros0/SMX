@@ -7,6 +7,9 @@ Non accede ai file degli studenti e non modifica alcun elaborato.
 """
 
 import math
+import logging
+import traceback
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
@@ -142,14 +145,29 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
     canvas = FigureCanvasTkAgg(figure, master=parent)
     canvas_widget = canvas.get_tk_widget()
     canvas_widget.pack(side="top", fill="both", expand=True)
-    toolbar = NavigationToolbar2Tk(canvas, toolbar_frame)
-    toolbar.update()
+    # Nel pacchetto Linux PyInstaller può mancare una risorsa PNG della
+    # NavigationToolbar2Tk. In quel caso non dobbiamo interrompere il grafo:
+    # i comandi indipendenti di zoom, adattamento ed esportazione restano attivi.
+    toolbar = None
+    try:
+        toolbar = NavigationToolbar2Tk(canvas, toolbar_frame)
+        toolbar.update()
+    except Exception as error:
+        logging.exception("Toolbar Matplotlib non disponibile; proseguo senza.")
+        for child in toolbar_frame.winfo_children():
+            child.destroy()
+        tk.Label(
+            toolbar_frame,
+            text="Barra Matplotlib non disponibile; utilizzare Zoom e Adatta vista.",
+            fg="#92400e",
+        ).pack(side="left", padx=8)
+        toolbar = None
 
     # Memorizza soltanto gli archi attualmente visibili e selezionabili.
     visible_edges = []
     current_positions = {}
 
-    def redraw():
+    def _render_graph():
         nonlocal visible_edges, current_positions
         axes.clear()
         visible_edges = []
@@ -249,13 +267,50 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
         )
         canvas.draw_idle()
 
+    def redraw():
+        """
+        Non lascia mai una scheda completamente bianca senza diagnostica.
+        Le eccezioni GUI erano invisibili nei pacchetti --windowed.
+        """
+        try:
+            _render_graph()
+        except Exception as error:
+            diagnostic = traceback.format_exc()
+            logging.exception("Errore di rendering nel grafo SMX")
+            log_path = Path.home() / ".smx" / "similarity_graph.log"
+            log_info = "Impossibile scrivere il log."
+            try:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(diagnostic, encoding="utf-8")
+                log_info = "Diagnostica: " + str(log_path)
+            except OSError:
+                pass
+
+            # Il messaggio viene mostrato anche se Matplotlib non riesce
+            # più a disegnare: la barra di controllo è un widget Tk separato.
+            info_label.configure(
+                text="ERRORE GRAFO: " + str(error),
+                fg="#b91c1c",
+            )
+            try:
+                axes.clear()
+                axes.text(
+                    0.5, 0.5,
+                    "Impossibile visualizzare il grafo.\n" + log_info,
+                    transform=axes.transAxes,
+                    ha="center", va="center", fontsize=11, color="#b91c1c",
+                )
+                canvas.draw_idle()
+            except Exception:
+                logging.exception("Anche il rendering diagnostico è fallito")
+
     def on_graph_click(event):
         """Il click su un arco apre lo stesso dettaglio della matrice."""
         if event.inaxes != axes:
             return
         if event.x is None or event.y is None:
             return
-        if toolbar.mode:
+        if toolbar is not None and toolbar.mode:
             return
 
         selected_pair = None
@@ -290,6 +345,24 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
     def reset_view():
         redraw()
 
+    def zoom_graph(factor):
+        """Zoom centrale senza dipendere dagli asset grafici della toolbar."""
+        x_min, x_max = axes.get_xlim()
+        y_min, y_max = axes.get_ylim()
+        center_x = (x_min + x_max) / 2.0
+        center_y = (y_min + y_max) / 2.0
+        half_width = (x_max - x_min) * factor / 2.0
+        half_height = (y_max - y_min) * factor / 2.0
+        axes.set_xlim(center_x - half_width, center_x + half_width)
+        axes.set_ylim(center_y - half_height, center_y + half_height)
+        canvas.draw_idle()
+
+    def zoom_in():
+        zoom_graph(0.75)
+
+    def zoom_out():
+        zoom_graph(1.33)
+
     export_button = tk.Button(
         controls, text="Esporta PNG", command=save_image
     )
@@ -298,6 +371,12 @@ def create_similarity_graph(parent, files, matrix, labels, open_pair):
         controls, text="Adatta vista", command=reset_view
     )
     reset_button.pack(side="right", padx=4)
+    tk.Button(
+        controls, text="Zoom +", command=zoom_in
+    ).pack(side="right", padx=4)
+    tk.Button(
+        controls, text="Zoom −", command=zoom_out
+    ).pack(side="right", padx=4)
 
     def on_threshold_change(_value):
         redraw()

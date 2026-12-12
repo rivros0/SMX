@@ -27,6 +27,9 @@ def compile_application():
     """Pacchetto onedir: dati e moduli sempre inclusi senza dipendere da Python."""
     options = [
         "--windowed", "--onedir", "--name", "SMX",
+        # Includiamo esplicitamente le icone e le risorse della toolbar
+        # Matplotlib, che potrebbero mancare nel pacchetto congelato Linux.
+        "--collect-data", "matplotlib",
         "--add-data", "icone/app.png" + os.pathsep + "icone",
         "--hidden-import", "frame_correzione",
         "--hidden-import", "frame_export",

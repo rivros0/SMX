@@ -5,6 +5,7 @@ import tempfile
 import tkinter as tk
 from tkinter import ttk
 import unittest
+from unittest import mock
 
 import numpy as np
 from similarity_graph import create_similarity_graph
@@ -121,6 +122,52 @@ class GraphTkIntegrationTests(unittest.TestCase):
             axes = graph_tab.smx_graph_figure.axes[0]
             self.assertEqual(len(axes.collections), 10)
             self.assertFalse(axes.axison)
+
+    def test_graph_is_rendered_even_if_navigation_toolbar_crashes(self):
+        """
+        Regressione Linux/PyInstaller: una risorsa mancante della toolbar
+        non deve lasciare la scheda Grafo con gli assi vuoti da 0 a 1.
+        """
+        matrix = np.array([
+            [100.0, 91.0, 30.0],
+            [80.0, 100.0, 45.0],
+            [25.0, 40.0, 100.0],
+        ])
+
+        def open_pair(_first, _second):
+            return
+
+        with mock.patch(
+            "similarity_graph.NavigationToolbar2Tk",
+            side_effect=RuntimeError("Manca icona PNG nel pacchetto Linux"),
+        ):
+            graph = create_similarity_graph(
+                self.graph_tab,
+                ["test01", "test02", "test03"],
+                matrix,
+                ["test01 — Rossi", "test02 — Bianchi", "test03 — Verdi"],
+                open_pair,
+            )
+
+        self.tabs.select(self.graph_tab)
+        self.root.update()
+        graph.smx_refresh()
+        self.root.update()
+
+        axes = graph.axes[0]
+        self.assertEqual(len(axes.collections), 3)
+        self.assertTrue(any("Rossi" in item.get_text() for item in axes.texts))
+        self.assertNotEqual(axes.get_xlim(), (0.0, 1.0))
+        self.assertFalse(axes.axison)
+
+        button_texts = []
+        for parent in self.graph_tab.winfo_children():
+            for child in parent.winfo_children():
+                if isinstance(child, tk.Button):
+                    button_texts.append(child.cget("text"))
+        self.assertIn("Esporta PNG", button_texts)
+        self.assertIn("Adatta vista", button_texts)
+        self.assertIn("Zoom +", button_texts)
 
     def test_graph_remains_visible_with_no_edges(self):
         matrix = np.array([[100, 10], [10, 100]], dtype=float)
