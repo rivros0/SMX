@@ -331,28 +331,66 @@ def plot_similarity_matrix(output_directory, report_text=None):
     axes.set_title("Matrice di similarità tra elaborati")
     axes.set_xlabel("Elaborati")
     axes.set_ylabel("Elaborati")
-    axes.tick_params(axis="x", labelrotation=45)
-    figure.tight_layout()
+    # Seaborn colloca il centro della cella (i, j) in j+0.5, i+0.5.
+    # Esplicitiamo queste coordinate per evitare che i nomi sembrino
+    # appartenere alle colonne adiacenti, soprattutto con molti studenti.
+    tick_centers = np.arange(num_files, dtype=float) + 0.5
+    axes.set_xticks(tick_centers)
+    axes.set_yticks(tick_centers)
+    axes.set_xticklabels(
+        labels, rotation=45, ha="right", va="top",
+        rotation_mode="anchor", fontsize=9
+    )
+    axes.set_yticklabels(labels, rotation=0, ha="right", fontsize=9)
+    axes.tick_params(axis="x", pad=5, length=0)
+    axes.tick_params(axis="y", pad=7, length=0)
+
+    # Margini prevedibili su Tk: tight_layout con testo ruotato può
+    # allontanare i nomi dalla matrice o troncarli in fase di resize.
+    figure.subplots_adjust(
+        left=0.23, right=0.94, top=0.93, bottom=0.27
+    )
+    # Punto di ispezione per il collaudo grafico automatizzato.
+    heatmap_tab.smx_heatmap_axes = axes
     heatmap_canvas = FigureCanvasTkAgg(figure, master=heatmap_tab)
     heatmap_canvas.mpl_connect("button_press_event", on_heatmap_click)
     heatmap_canvas.draw()
     heatmap_canvas.get_tk_widget().pack(fill="both", expand=True)
 
-    # Il grafo riceve ESATTAMENTE la matrice già calcolata per la heatmap.
-    graph_figure = create_similarity_graph(
-        graph_tab, files, similarity_matrix, labels, open_pair
-    )
+    # La scheda non visibile non deve inizializzare Matplotlib: su alcuni
+    # window manager Tk il canvas nascosto rimane con gli assi predefiniti.
+    # Il grafo condivide la stessa matrice, ma nasce alla prima apertura.
+    graph_state = {"figure": None}
+
+    def show_graph_when_ready():
+        if not graph_tab.winfo_exists():
+            return
+        if notebook.select() != str(graph_tab):
+            return
+
+        if graph_state["figure"] is None:
+            graph_state["figure"] = create_similarity_graph(
+                graph_tab, files, similarity_matrix, labels, open_pair
+            )
+            # Consente un controllo diretto del rendering nei test GUI.
+            graph_tab.smx_graph_figure = graph_state["figure"]
+
+        graph = graph_state["figure"]
+        if hasattr(graph, "smx_refresh"):
+            graph.smx_refresh()
 
     def on_analysis_tab_changed(_event):
-        """Ridisegna il grafo quando la sua scheda diventa realmente visibile."""
+        """Esegue il rendering quando Tk ha già reso visibile la scheda."""
         if notebook.select() == str(graph_tab):
-            window.after(50, graph_figure.smx_refresh)
+            window.after_idle(show_graph_when_ready)
 
     notebook.bind("<<NotebookTabChanged>>", on_analysis_tab_changed)
 
     def close_analysis_window():
         figure.clear()
-        graph_figure.clear()
+        graph = graph_state["figure"]
+        if graph is not None:
+            graph.clear()
         window.destroy()
 
     window.protocol("WM_DELETE_WINDOW", close_analysis_window)

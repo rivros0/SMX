@@ -35,3 +35,11 @@ jobs:
 
       - name: Launcher, Live/Export and similarity tests
         run: python -m unittest -v test_smx_launcher.py test_live_export.py test_similarity_views.py
+
+      # Il vecchio test controllava solo i calcoli e non apriva i widget Tk.
+      # Xvfb permette di riprodurre il problema dei grafi vuoti su Linux CI.
+      - name: Install virtual X display
+        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk
+
+      - name: Test real TkAgg graph rendering
+        run: xvfb-run -a python -m unittest -v test_similarity_graph_gui.py
