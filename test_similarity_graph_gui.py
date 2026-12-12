@@ -1,0 +1,78 @@
+"""Test reale TkAgg della scheda Grafo, eseguibile in Xvfb su Linux."""
+
+import tkinter as tk
+from tkinter import ttk
+import unittest
+
+import numpy as np
+from similarity_graph import create_similarity_graph
+
+
+class GraphTkIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.geometry("1100x800")
+        self.tabs = ttk.Notebook(self.root)
+        self.tabs.pack(fill="both", expand=True)
+        self.matrix_tab = ttk.Frame(self.tabs)
+        self.graph_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.matrix_tab, text="Matrice")
+        self.tabs.add(self.graph_tab, text="Grafo")
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_graph_contains_nodes_after_selecting_tab(self):
+        matrix = np.array([
+            [100, 87, 30, 45],
+            [73, 100, 24, 19],
+            [10, 25, 100, 81],
+            [15, 16, 75, 100],
+        ], dtype=float)
+        files = ["test01_mix.txt", "test02_mix.txt", "test03_mix.txt", "test04_mix.txt"]
+        labels = ["test01 — Rossi", "test02 — Verdi",
+                  "test03 — Bianchi", "test04 — Neri"]
+
+        def open_pair(_first, _second):
+            return
+
+        figure = create_similarity_graph(
+            self.graph_tab, files, matrix, labels, open_pair
+        )
+        self.tabs.select(self.graph_tab)
+        self.root.update_idletasks()
+        self.root.update()
+
+        if hasattr(figure, "smx_refresh"):
+            figure.smx_refresh()
+            self.root.update()
+
+        self.assertEqual(len(figure.axes), 1)
+        axes = figure.axes[0]
+        self.assertEqual(
+            len(axes.collections), 4,
+            "La scheda Grafo deve contenere quattro nodi disegnati."
+        )
+        self.assertTrue(
+            any(text.get_text() == "test01 — Rossi" for text in axes.texts)
+        )
+        self.assertEqual(axes.axison, False)
+
+    def test_graph_remains_visible_with_no_edges(self):
+        matrix = np.array([[100, 10], [10, 100]], dtype=float)
+        def open_pair(_first, _second):
+            return
+        figure = create_similarity_graph(
+            self.graph_tab, ["test01", "test02"], matrix,
+            ["test01 — Rossi", "test02 — Neri"], open_pair
+        )
+        self.tabs.select(self.graph_tab)
+        self.root.update()
+        figure.smx_refresh()
+        self.root.update()
+        self.assertEqual(len(figure.axes[0].collections), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
