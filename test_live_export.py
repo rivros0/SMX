@@ -43,7 +43,7 @@ class ExportHeaderTests(unittest.TestCase):
         self.assertIn("Alunno: studente@example.edu", rows[0])
         self.assertNotIn("Cartella di test:", rows[0])
         self.assertTrue(rows[1].startswith("Cartella di test: test01"))
-        self.assertRegex(rows[1], r"Data: \\d{2}/\\d{2}/\\d{4}")
+        self.assertRegex(rows[1], r"Data: \d{2}/\d{2}/\d{4}")
 
     def test_header_is_merged_into_pdf_with_both_lines(self):
         writer = PdfWriter()
@@ -66,7 +66,7 @@ class ExportHeaderTests(unittest.TestCase):
         header = (
             "Classe: 4AI    |    Alunno: "
             + "cognome.nomeconindirizzomoltoesteso" * 4
-            + "@example.edu.it\\n"
+            + "@example.edu.it\n"
             + "Cartella di test: test01    |    Data: 12/12/2026"
         )
         business_logic._add_header_to_page(page, header)
